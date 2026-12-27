@@ -588,6 +588,10 @@ main:has(.grid, .albums) {
   color: #fff;
 }
 
+.viewer .bar:first-child button {
+  white-space: nowrap;
+}
+
 .viewer .bar:last-child > :first-child {
   background: var(--lab);
   color: var(--on-lab);

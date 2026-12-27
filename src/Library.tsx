@@ -281,6 +281,9 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
                 },
             )
           }
+          onCover={(id, to) =>
+            setAlbums((albums) => albums?.map((album) => (album.id === to ? { ...album, coverId: id, chosenId: id } : album)))
+          }
           onDeleted={(id) => setPage((page) => page && { ...page, items: page.items.filter((item) => item.id !== id) })}
           onSaved={markSaved}
           onNearEnd={loadMore}

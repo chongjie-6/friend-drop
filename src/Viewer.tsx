@@ -13,16 +13,17 @@ type Props = {
   albums: Album[]
   startId: string
   hrefOf: (id: string) => string
-  canEdit: (item: Media) => boolean
+  canEdit: (thing: { ownerId: string }) => boolean
   onClose: () => void
   onMoved: (id: string, albumId: string | null) => void
+  onCover: (id: string, albumId: string) => void
   onDeleted: (id: string) => void
   onSaved: (items: Media[]) => void
   onNearEnd: () => void
 }
 
 export default function Viewer(props: Props) {
-  const { items, albums, startId, hrefOf, canEdit, onClose, onMoved, onDeleted, onSaved, onNearEnd } = props
+  const { items, albums, startId, hrefOf, canEdit, onClose, onMoved, onCover, onDeleted, onSaved, onNearEnd } = props
   const dialog = useRef<HTMLDialogElement>(null)
   const strip = useRef<HTMLUListElement>(null)
   const press = useRef<{ x: number; y: number; dragging?: boolean }>(null)
@@ -31,6 +32,8 @@ export default function Viewer(props: Props) {
   const [error, setError] = useState('')
   const index = Math.max(0, items.findIndex((item) => item.id === currentId))
   const item = items[index]
+  const album = albums.find((album) => album.id === item.albumId)
+  const isCover = album?.chosenId === item.id
 
   useLayoutEffect(() => {
     dialog.current?.showModal()
@@ -139,6 +142,16 @@ export default function Viewer(props: Props) {
     }
   }
 
+  async function makeCover(album: Album) {
+    try {
+      await api(`albums/${album.id}`, 'PATCH', { coverId: item.id })
+      onCover(item.id, album.id)
+      setError('')
+    } catch (e) {
+      setError(messageOf(e))
+    }
+  }
+
   async function remove() {
     if (!confirm("Delete this for everyone? This can't be undone.")) return
     try {
@@ -154,6 +167,11 @@ export default function Viewer(props: Props) {
     <dialog ref={dialog} className="viewer" aria-label="Photo viewer" onClose={onClose}>
       <div className="bar">
         <button type="button" onClick={onClose}>Close</button>
+        {album && canEdit(album) && (
+          <button type="button" disabled={isCover} onClick={() => makeCover(album)}>
+            {isCover ? 'Album cover' : 'Set as cover'}
+          </button>
+        )}
         <p>
           {item.ownerName}
           <time dateTime={new Date(item.createdAt).toISOString()}>
