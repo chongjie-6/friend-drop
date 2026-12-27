@@ -1,4 +1,5 @@
-import { api, ApiError, isHeic, messageOf } from './api.ts'
+import { api, ApiError, messageOf } from './api.ts'
+import { hasView } from './view.ts'
 
 const THUMB_PIXELS = 480
 const VIEW_PIXELS = 2560
@@ -88,7 +89,7 @@ async function sendCopies(id: string, file: File, type: string) {
     const side = Math.min(width, height)
     const thumb = await toJpeg(source, (width - side) / 2, (height - side) / 2, side, side, THUMB_PIXELS)
     await retry(() => api(`media/${id}/thumb`, 'PUT', thumb))
-    if (isHeic(type)) {
+    if (hasView({ type, size: file.size })) {
       const view = await toJpeg(source, 0, 0, width, height, VIEW_PIXELS)
       await retry(() => api(`media/${id}/view`, 'PUT', view))
     }

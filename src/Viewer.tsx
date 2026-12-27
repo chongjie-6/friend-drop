@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { api, isHeic, messageOf, type Album, type Media } from './api.ts'
+import { api, messageOf, type Album, type Media } from './api.ts'
 import { SHARE_LIMIT } from './batch.ts'
 import { fetchFile, originalOf, share, usesShareSheet } from './save.ts'
+import { hasView } from './view.ts'
 
 type Props = {
   items: Media[]
@@ -113,9 +114,11 @@ export default function Viewer(props: Props) {
 }
 
 function Slide({ item }: { item: Media }) {
-  const [failed, setFailed] = useState(false)
-  const src = `/api/media/${item.id}/${isHeic(item.type) ? 'view' : 'original'}`
-  if (failed) return <p>This phone can't show {item.name}. Save it to open it in another app.</p>
+  const [failures, setFailures] = useState(0)
+  const version = [...(hasView(item) ? ['view'] : []), 'original'][failures]
+  const src = `/api/media/${item.id}/${version}`
+  const onError = () => setFailures(failures + 1)
+  if (!version) return <p>This phone can't show {item.name}. Save it to open it in another app.</p>
   if (item.type.startsWith('video/')) {
     return (
       <video
@@ -124,11 +127,11 @@ function Slide({ item }: { item: Media }) {
         controls
         playsInline
         preload="metadata"
-        onError={() => setFailed(true)}
+        onError={onError}
       />
     )
   }
-  return <img src={src} alt={`Photo from ${item.ownerName}`} onError={() => setFailed(true)} />
+  return <img src={src} alt={`Photo from ${item.ownerName}`} onError={onError} />
 }
 
 type SaveProps = { item: Media; onSaved: () => void; onError: (message: string) => void }
