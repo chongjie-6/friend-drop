@@ -1,6 +1,8 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict'
 import { beforeEach, mock, test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { api, messageOf } from '../src/api/api.ts'
 import { queueUp, uploadAll, type Upload } from '../src/api/upload.ts'
 
 const PART_BYTES = 4
@@ -13,6 +15,12 @@ let dropAfter: number
 let onServer: string[]
 /** Gives one request a bad reply, or throws to lose it. */
 let trouble: (request: string) => Response | undefined
+/** Leaves a request waiting for a reply that never comes. */
+let stuck: (request: string) => boolean
+/** How long each request was given, in the order they were sent. */
+let limits: number[]
+/** How long each pause between tries would have been. */
+let pauses: number[]
 let sending: number
 let mostAtOnce: number
 
@@ -23,18 +31,33 @@ beforeEach(() => {
   dropAfter = Infinity
   onServer = []
   trouble = () => undefined
+  stuck = () => false
+  limits = []
+  pauses = []
   sending = 0
   mostAtOnce = 0
 })
 
-mock.method(globalThis, 'setTimeout', (run: () => void) => setImmediate(run))
-mock.method(globalThis, 'fetch', async (url: string, { method, body }: { method: string; body?: string | Blob }) => {
+mock.method(globalThis, 'setTimeout', (run: () => void, wait: number) => {
+  if (wait) pauses.push(wait)
+  return setImmediate(run)
+})
+mock.method(AbortSignal, 'timeout', (limit: number) => {
+  limits.push(limit)
+  const timeout = new AbortController()
+  sleep(20).then(() => timeout.abort(new DOMException('', 'TimeoutError')))
+  return timeout.signal
+})
+type Init = { method: string; body?: string | Blob; signal: AbortSignal }
+mock.method(globalThis, 'fetch', async (url: string, { method, body, signal }: Init) => {
+  signal.throwIfAborted()
   if (requests.length >= dropAfter) throw new TypeError('Failed to fetch')
   const [, , , id, action, part] = url.split('/')
   const request = [method, id, action, part].filter(Boolean).join(' ')
   const reply = trouble(request)
   requests.push(request)
   if (reply) return reply
+  if (stuck(request)) return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
   if (!id) {
     const { name, type } = JSON.parse(body as string)
     if (type === 'text/html') return Response.json({ error: 'Not supported' }, { status: 415 })
@@ -117,6 +140,36 @@ test('a refused chunk stops the rest of its file before the file is thrown away'
     'DELETE a.mov',
   ])
   assert.equal(sendingWhenDeleted, 0)
+})
+
+test('a chunk whose reply never comes is sent again, with longer to finish', async () => {
+  stuck = (request) => request === 'PUT a.mov parts 2' && requests.filter((sent) => sent === request).length === 1
+  await uploadAll(queueUp([file('a.mov', '0123456789')], null, []), nothing)
+  assert.deepEqual(finished, ['a.mov'])
+  assert.equal(received.get('a.mov')!.join(''), '0123456789')
+  const again = requests.lastIndexOf('PUT a.mov parts 2')
+  assert.equal(limits[again], 2 * limits[requests.indexOf('PUT a.mov parts 2')])
+})
+
+test('cancelling stops everything at once and frees the space', async () => {
+  stuck = (request) => request.includes('parts')
+  const cancel = new AbortController()
+  const files = ['a', 'b', 'c', 'd', 'e'].map((name) => file(`${name}.mov`, '0123456789'))
+  const uploading = uploadAll(queueUp(files, null, []), nothing, cancel.signal)
+  await sleep(5)
+  cancel.abort()
+  assert.deepEqual(await uploading, { unsent: [], refused: [], duplicates: 0 })
+  assert.deepEqual(pauses, [], 'no waiting around to retry')
+  const deleted = requests.filter((request) => request.startsWith('DELETE')).sort()
+  assert.deepEqual(deleted, ['a', 'b', 'c', 'd'].map((name) => `DELETE ${name}.mov`))
+  assert.equal(requests.filter((request) => request === 'POST').length, 4, "the fifth never started")
+})
+
+test('a request nobody answers fails like a lost connection', async () => {
+  stuck = () => true
+  const error = await api('me').then(() => null, (error: unknown) => error)
+  assert.equal(messageOf(error), "Can't connect. Check your internet and try again.")
+  assert.deepEqual(limits, [30_000])
 })
 
 test('being signed out partway keeps what was sent, ready to carry on', async () => {

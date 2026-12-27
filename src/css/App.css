@@ -715,6 +715,12 @@ main:has(.grid, .albums) {
   animation: appear 200ms ease-out;
 }
 
+/* Most visits load too quickly to need this, so it holds back for a second */
+.late {
+  animation-delay: 1s;
+  animation-fill-mode: backwards;
+}
+
 .viewer {
   view-transition-name: viewer;
 }
