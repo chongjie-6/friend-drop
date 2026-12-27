@@ -25,7 +25,8 @@ export type Media = {
   saved: boolean
 }
 
-export type Album = { id: string; name: string; ownerId: string; coverId: string | null }
+/** `coverId` is what the album shows: the one someone chose, or else its newest. */
+export type Album = { id: string; name: string; ownerId: string; coverId: string | null; chosenId: string | null }
 
 export type Page = { items: Media[]; next: string | null }
 
