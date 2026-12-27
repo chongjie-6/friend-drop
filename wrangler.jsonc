@@ -20,7 +20,6 @@
     {
       "binding": "BUCKET",
       "bucket_name": "friend-drop",
-      "remote": true,
     },
   ],
 }
