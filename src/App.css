@@ -360,6 +360,20 @@ main:has(.grid, .albums) {
   background: var(--line);
 }
 
+.grid .plus {
+  padding: 6px;
+  background: none;
+}
+
+.plus button {
+  width: 100%;
+  height: 100%;
+  border: 2px dashed var(--muted);
+  border-radius: 10px;
+  background: none;
+  color: var(--muted);
+}
+
 .grid a {
   display: grid;
   place-items: center;
