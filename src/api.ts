@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { flushSync } from 'react-dom'
 
 export type Me = {
   id: string
@@ -47,10 +48,15 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
 export const messageOf = (error: unknown) =>
   error instanceof ApiError ? error.message : "Can't connect. Check your internet and try again."
 
-const onHashChange = (notify: () => void) => {
-  addEventListener('hashchange', notify)
-  return () => removeEventListener('hashchange', notify)
+/** Fades between screens, unless the browser already animated the change, like iPhone's swipe back. */
+const onNavigate = (notify: () => void) => {
+  const update = (e: PopStateEvent) => {
+    if (e.hasUAVisualTransition || !document.startViewTransition) return notify()
+    document.startViewTransition(() => flushSync(notify)).ready.catch(() => {})
+  }
+  addEventListener('popstate', update)
+  return () => removeEventListener('popstate', update)
 }
 
-/** The current screen lives in the URL hash, so the phone's back button works. */
-export const useRoute = () => new URLSearchParams(useSyncExternalStore(onHashChange, () => location.hash.slice(1)))
+/** The current screen lives in the URL hash, so the phone's back button works. Call it once: each call fades. */
+export const useRoute = () => new URLSearchParams(useSyncExternalStore(onNavigate, () => location.hash.slice(1)))
