@@ -361,13 +361,15 @@ main:has(.grid, .albums) {
 }
 
 .grid .plus {
-  padding: 6px;
   background: none;
 }
 
+/* Padding on the tile would do this, but Safari ignores it when working out the button's height */
 .plus button {
-  width: 100%;
-  height: 100%;
+  position: absolute;
+  inset: 6px;
+  width: calc(100% - 12px);
+  height: calc(100% - 12px);
   border: 2px dashed var(--muted);
   border-radius: 10px;
   background: none;
