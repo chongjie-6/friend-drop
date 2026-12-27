@@ -7,7 +7,18 @@ export default function Slide({ item }: { item: Media }) {
   const [failures, setFailures] = useState(0)
   const version = [...(hasView(item) ? ['view'] : []), 'original'][failures]
   const onError = () => setFailures(failures + 1)
-  if (!version) return <p>This phone can't show {item.name}. Save it to open it in another app.</p>
+  // Browsers don't say whether the connection or the file was the problem.
+  if (!version) {
+    return (
+      <div>
+        <p>
+          {item.name} didn't load. Check your connection and try again. If it still won't open, save it to open it in
+          another app.
+        </p>
+        <button type="button" onClick={() => setFailures(0)}>Try again</button>
+      </div>
+    )
+  }
   const src = fileUrl(item.id, version)
   if (item.type.startsWith('video/')) {
     return (
