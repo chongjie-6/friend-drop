@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { after, before, test } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { handleMedia } from '../worker/media.ts'
 import { read, startApp } from './helpers.ts'
 
 const MB = 1024 * 1024
@@ -112,17 +113,25 @@ test('only the uploader or the owner can delete, and deleting frees the space', 
   assert.equal((await app.env.BUCKET.list()).objects.length, 0)
 })
 
+/** Downloads are marked just after their last byte, so wait for as many as should be there. */
+async function savedBy(friend: Friend, expected = 0) {
+  for (let tries = 0; ; tries++) {
+    const saved = (await list(friend)).items.filter((item) => item.saved).map((item) => item.id)
+    if (saved.length >= expected || tries === 30) return saved
+    await sleep(100)
+  }
+}
+
 test('each person can tell which items they have already saved', async () => {
   const first = await upload(maya, randomBytes(10), 'a.jpg', 'image/jpeg')
   const second = await upload(maya, randomBytes(10), 'b.jpg', 'image/jpeg')
-  const savedBy = async (friend: Friend) => (await list(friend)).items.filter((item) => item.saved).map((item) => item.id)
 
   await bytesOf(await tom.send(`media/${first}/original`))
   assert.deepEqual(await savedBy(tom), [], "looking isn't saving")
   const download = await tom.send(`media/${first}/original?download`)
   assert.equal(download.headers.get('cache-control'), 'no-store', 'a cached download would go unnoticed')
   await bytesOf(download)
-  assert.deepEqual(await savedBy(tom), [first])
+  assert.deepEqual(await savedBy(tom, 1), [first])
   assert.deepEqual(await savedBy(maya), [], 'one person saving says nothing about the others')
 
   assert.equal((await maya.send('media/saved', 'POST', [first, second, 'gone'])).status, 200)
@@ -133,6 +142,40 @@ test('each person can tell which items they have already saved', async () => {
   assert.equal((await maya.send(`media/${first}`, 'DELETE')).status, 200)
   assert.equal((await maya.send(`media/${second}`, 'DELETE')).status, 200)
   assert.equal(await app.env.DB.prepare('select count(*) as n from saved').first('n'), 0)
+})
+
+test('a download only counts as saved once all of it has been sent', async () => {
+  const video = randomBytes(12 * MB)
+  const id = await upload(maya, video)
+  const download = (range?: string) =>
+    tom.send(`media/${id}/original?download`, 'GET', undefined, range ? { range } : undefined)
+
+  const whole = await download()
+  assert.equal(whole.headers.get('content-length'), String(video.length), 'phones need it to show progress')
+  const reader = whole.body!.getReader()
+  await reader.read()
+  await reader.cancel()
+  await bytesOf(await download('bytes=0-99'))
+  await sleep(500)
+  assert.deepEqual(await savedBy(tom), [], 'the connection dropped')
+
+  const rest = await download(`bytes=${11 * MB}-`)
+  assert.equal(rest.status, 206)
+  assert.equal(rest.headers.get('content-length'), String(MB))
+  assert.ok((await bytesOf(rest)).equals(video.subarray(11 * MB)))
+  assert.deepEqual(await savedBy(tom, 1), [id], 'the browser picked up where it stopped')
+  await maya.send(`media/${id}`, 'DELETE')
+})
+
+test("a photo isn't reported as deleted when storage is having trouble", async () => {
+  const url = new URL('https://example.com/api/media/a/original')
+  const down = () => Promise.reject(new Error('We encountered an internal error. (10001)'))
+  const ask = (headers?: HeadersInit) => {
+    const env = { BUCKET: { get: down, head: async () => ({ size: 5 }) } } as unknown as Env
+    return handleMedia(new Request(url, { headers }), url, env, {} as ExecutionContext, { id: 'tom', isAdmin: false })
+  }
+  await assert.rejects(ask(), /10001/)
+  await assert.rejects(ask({ range: 'bytes=0-1' }), /10001/)
 })
 
 test("photos get a JPEG copy even when the uploader's phone can't make one", async () => {
