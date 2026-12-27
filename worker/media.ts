@@ -20,7 +20,8 @@ const PART_BYTES = 5 * 1024 * 1024
 /** Cloudflare can't take a still from anything bigger. */
 const MAX_VIDEO_BYTES = 100e6
 const PAGE = 60
-const WEEK = 7 * 24 * 60 * 60 * 1000
+const HOUR = 60 * 60 * 1000
+const WEEK = 7 * 24 * HOUR
 
 /** Copies kept beside each original: square thumbnails, and lighter versions to open full screen. */
 const COPIES = {
@@ -48,6 +49,7 @@ type Media = {
   type: string
   size: number
   uploadId: string | null
+  /** While it's still uploading, when its last chunk was sent. */
   createdAt: number
 }
 
@@ -147,12 +149,14 @@ async function startUpload(request: Request, env: Env, viewer: Viewer) {
   const upload = await env.BUCKET.createMultipartUpload(originalKey(id), {
     httpMetadata: { contentType: type, contentDisposition: `attachment; filename*=UTF-8''${encodeRfc8187(name)}` },
   })
-  // Unfinished uploads hold space for nothing once R2 drops them after a week, or their owner starts over.
+  // Unfinished uploads can carry on until R2 drops them after a week, unless their owner starts over or an idle one
+  // is taking up space that's needed now.
   const [{ results: abandoned }, { meta }] = await env.DB.batch<Media>([
     env.DB.prepare(
       `delete from media indexed by media_unfinished_idx where uploadId is not null
-         and (createdAt < ? or (ownerId = ? and name = ? and size = ? and albumId is ?)) returning id, uploadId`,
-    ).bind(now - WEEK, viewer.id, name, size, albumId),
+         and (createdAt < (select iif(bytes + ? > ?, ?, ?) from storage)
+           or (ownerId = ? and name = ? and size = ? and albumId is ?)) returning id, uploadId`,
+    ).bind(size, STORAGE_BYTES, now - HOUR, now - WEEK, viewer.id, name, size, albumId),
     env.DB.prepare(
       `insert into media (id, ownerId, name, type, size, uploadId, createdAt, albumId)
        select ?, ?, ?, ?, ?, ?, ?, ? where (select bytes from storage) + ? <= ?`,
@@ -173,10 +177,10 @@ async function uploadPart(request: Request, env: Env, media: Media, part: number
   if (!request.body || Number(request.headers.get('content-length')) !== expected) {
     return error('Part of the file went missing. Try again.', 400)
   }
-  const { etag } = await env.BUCKET.resumeMultipartUpload(originalKey(media.id), media.uploadId).uploadPart(
-    part,
-    request.body,
-  )
+  const [{ etag }] = await Promise.all([
+    env.BUCKET.resumeMultipartUpload(originalKey(media.id), media.uploadId).uploadPart(part, request.body),
+    env.DB.prepare('update media set createdAt = ? where id = ?').bind(Date.now(), media.id).run(),
+  ])
   return Response.json({ partNumber: part, etag })
 }
 
