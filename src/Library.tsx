@@ -36,18 +36,20 @@ export default function Library({ me, albumId, onSessionChange }: Props) {
       Promise.all([
         api<Page>(albumId ? `media?album=${albumId}` : 'media').then((fresh) => setPage((old) => merge(old, fresh))),
         api<Album[]>('albums').then(setAlbums),
-      ]).catch(fail),
+      ]).then(() => setErrors([]), fail),
     [albumId, fail],
   )
 
   useEffect(() => {
     refresh()
     const onVisible = () => {
-      if (document.visibilityState === 'visible') refresh()
+      if (document.visibilityState !== 'visible') return
+      refresh()
+      onSessionChange()
     }
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
-  }, [refresh])
+  }, [refresh, onSessionChange])
 
   async function loadMore() {
     const before = page?.next
@@ -136,7 +138,7 @@ export default function Library({ me, albumId, onSessionChange }: Props) {
             <Tile key={item.id} item={item} href={hrefOf(item.id)} onOpen={() => (openedHere.current = true)} />
           ))}
         </ul>
-        {page?.next && <LoadMore key={page.next} onVisible={loadMore} />}
+        {page?.next && <LoadMore key={page.next} onClick={loadMore} />}
       </main>
       {page && openId && page.items.some((item) => item.id === openId) && (
         <Viewer
@@ -162,10 +164,10 @@ export default function Library({ me, albumId, onSessionChange }: Props) {
         />
       )}
       <AddButton
-        albumId={album ? album.id : null}
-        onDone={(failures) => {
-          refresh().then(() => failures.length && setErrors(failures))
-          setErrors([])
+        albumId={albumId}
+        onDone={async (failures) => {
+          await refresh()
+          if (failures.length) setErrors(failures)
         }}
       />
     </>
@@ -189,20 +191,18 @@ function Tile({ item, href, onOpen }: { item: Media; href: string; onOpen: () =>
   )
 }
 
-function LoadMore({ onVisible }: { onVisible: () => void }) {
+/** Loads the next page as it scrolls into view. It watches once per page, so a failure can't loop. */
+function LoadMore({ onClick }: { onClick: () => void }) {
+  const button = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && button.current?.click(), {
+      rootMargin: '600px',
+    })
+    observer.observe(button.current!)
+    return () => observer.disconnect()
+  }, [])
   return (
-    <button
-      type="button"
-      className="quiet more"
-      onClick={onVisible}
-      ref={(button) => {
-        const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && onVisible(), {
-          rootMargin: '600px',
-        })
-        if (button) observer.observe(button)
-        return () => observer.disconnect()
-      }}
-    >
+    <button type="button" className="quiet more" ref={button} onClick={onClick}>
       Show older
     </button>
   )
