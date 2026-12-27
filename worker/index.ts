@@ -82,7 +82,7 @@ async function handlePeople(request: Request, path: string, env: Env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url)
     const path = url.pathname
 
@@ -130,7 +130,7 @@ export default {
       return handleAlbums(request, url, env, { id: user.id, isAdmin })
     }
     if (path === '/api/media' || path.startsWith('/api/media/')) {
-      return handleMedia(request, url, env, { id: user.id, isAdmin })
+      return handleMedia(request, url, env, ctx, { id: user.id, isAdmin })
     }
 
     return error('Not found', 404)

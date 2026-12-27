@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { after, before, test } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { read, startApp } from './helpers.ts'
 
 const MB = 1024 * 1024
@@ -8,6 +9,14 @@ const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==',
   'base64',
 )
+/** A real photo, padded to weigh as much as one from a phone. */
+const BIG_JPEG = Buffer.concat([
+  Buffer.from(
+    '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/2wBDARESEhgVGC8aGi9jQjhCY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2P/wAARCAAQABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDKooorgPrT/9k=',
+    'base64',
+  ),
+  Buffer.alloc(3 * MB),
+])
 type Friend = Awaited<ReturnType<Awaited<ReturnType<typeof startApp>>['signIn']>>
 type List = { items: { id: string; name: string; ownerName: string; saved: boolean }[]; next: string | null }
 
@@ -168,6 +177,25 @@ test('lighter copies of older photos stop once storage is full', async () => {
   await roomy.arrayBuffer()
   assert.equal(roomy.status, 200)
   await maya.send(`media/${id}`, 'DELETE')
+})
+
+test('a big photo gets its lighter copy in the background, before anyone opens it', async () => {
+  const before = await used()
+  const id = await upload(maya, BIG_JPEG, 'beach.jpg', 'image/jpeg')
+  for (let tries = 0; tries < 30 && (await used()) === before + BIG_JPEG.length; tries++) await sleep(100)
+  const made = await app.env.BUCKET.head(`view/${id}`)
+  assert.equal(made?.httpMetadata?.contentType, 'image/jpeg')
+  assert.equal(await used(), before + BIG_JPEG.length + made!.size)
+
+  await maya.send(`media/${id}`, 'DELETE')
+  assert.equal(await used(), before)
+})
+
+test('deleting a photo while its copy is being made leaves nothing behind', async () => {
+  const id = await upload(maya, BIG_JPEG, 'oops.jpg', 'image/jpeg')
+  await maya.send(`media/${id}`, 'DELETE')
+  await sleep(1000)
+  assert.deepEqual((await app.env.BUCKET.list()).objects.map((object) => object.key), [])
 })
 
 test('adding a file again never makes a second copy, but does put it in the album', async () => {
