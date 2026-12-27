@@ -30,6 +30,23 @@ button.quiet {
   color: inherit;
 }
 
+input:not([type='file']) {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 1.5px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}
+
+form {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+}
+
 a {
   color: inherit;
   font-weight: 600;
@@ -180,6 +197,14 @@ main > .error {
   color: var(--on-lab);
 }
 
+.envelope input {
+  min-height: 54px;
+  border-color: #0000;
+  background: #fff;
+  color: var(--on-lab);
+  color-scheme: light;
+}
+
 .envelope button.quiet {
   background: none;
   box-shadow: none;
@@ -212,6 +237,14 @@ main > .error {
 
 .page .name {
   font-weight: 600;
+}
+
+.page form {
+  margin-top: 8px;
+}
+
+.page form button {
+  justify-self: start;
 }
 
 .page section > button {
