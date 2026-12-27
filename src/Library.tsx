@@ -86,7 +86,7 @@ export default function Library({ me, albumId, onSessionChange }: Props) {
   }
 
   function removeAlbum(album: Album) {
-    if (!confirm(`Delete the album ${album.name}? Its photos and videos stay in Friend Drop.`)) return
+    if (!confirm(`Delete the album ${album.name}? Its photos and videos won't be deleted.`)) return
     changeAlbums(async () => {
       await api(`albums/${album.id}`, 'DELETE')
       location.replace('#')
@@ -96,7 +96,7 @@ export default function Library({ me, albumId, onSessionChange }: Props) {
   return (
     <>
       <header>
-        {albumId ? <a href="#">Back</a> : <h1>Friend Drop</h1>}
+        {albumId ? <a href="#">Back</a> : <h1>Photos</h1>}
         {albumId && <h1>{album?.name}</h1>}
         {!albumId && <a href="#account">
           Account

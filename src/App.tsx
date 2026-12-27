@@ -35,7 +35,7 @@ export default function App() {
 
   if (error && !me) {
     return (
-      <Envelope title="Friend Drop" text={error}>
+      <Envelope title="Shared photos" text={error}>
         <button type="button" onClick={load}>Try again</button>
       </Envelope>
     )
@@ -73,7 +73,7 @@ function SignIn() {
   }
 
   return (
-    <Envelope title="Friend Drop" text="One place for everyone's photos and videos, whatever phone they're on.">
+    <Envelope title="Shared photos" text="One place for everyone's photos and videos, whatever phone they're on.">
       {error && <p className="error" role="alert">{error}</p>}
       <button type="button" disabled={pending} onClick={signIn}>
         <GoogleLogo />
