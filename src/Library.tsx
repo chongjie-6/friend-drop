@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 import { api, ApiError, messageOf, type Album, type Me, type Media, type Page } from './api.ts'
 import { nextBatch, SHARE_LIMIT } from './batch.ts'
 import { download, fetchFile, share, usesShareSheet } from './save.ts'
-import { uploadAll } from './upload.ts'
+import type { Uploads } from './useUploads.ts'
 import Viewer from './Viewer.tsx'
 
 /** Adds new arrivals on top without dropping the older pages someone has already scrolled through. */
@@ -14,12 +14,18 @@ function merge(old: Page | undefined, fresh: Page): Page {
   return { items: [...fresh.items, ...old.items.slice(at + 1)], next: old.next }
 }
 
-type Props = { me: Me; albumId: string | null; openId: string | null; onSessionChange: () => void }
+type Props = {
+  me: Me
+  albumId: string | null
+  openId: string | null
+  uploads: Uploads
+  onSessionChange: () => void
+}
 
-export default function Library({ me, albumId, openId, onSessionChange }: Props) {
+export default function Library({ me, albumId, openId, uploads, onSessionChange }: Props) {
   const [albums, setAlbums] = useState<Album[]>()
   const [page, setPage] = useState<Page>()
-  const [errors, setErrors] = useState<string[]>([])
+  const [error, setError] = useState('')
   const [selected, setSelected] = useState<Set<string>>()
   const [finding, setFinding] = useState(false)
   const options = useRef<HTMLButtonElement>(null)
@@ -37,7 +43,7 @@ export default function Library({ me, albumId, openId, onSessionChange }: Props)
   const fail = useCallback(
     (error: unknown) => {
       if (error instanceof ApiError && (error.status === 401 || error.status === 403)) onSessionChange()
-      setErrors([messageOf(error)])
+      setError(messageOf(error))
     },
     [onSessionChange],
   )
@@ -46,12 +52,16 @@ export default function Library({ me, albumId, openId, onSessionChange }: Props)
       Promise.all([
         api<Page>(albumId ? `media?album=${albumId}` : 'media').then((fresh) => setPage((old) => merge(old, fresh))),
         api<Album[]>('albums').then(setAlbums),
-      ]).then(() => setErrors([]), fail),
+      ]).then(() => setError(''), fail),
     [albumId, fail],
   )
 
+  const adding = !!uploads.progress
   useEffect(() => {
     refresh()
+  }, [refresh, adding])
+
+  useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState !== 'visible') return
       refresh()
@@ -111,7 +121,7 @@ export default function Library({ me, albumId, openId, onSessionChange }: Props)
   }
 
   function onSaved(saved: Media[]) {
-    setErrors([])
+    setError('')
     markSaved(saved)
     setSelected((selected) => {
       const left = new Set(selected)
@@ -210,9 +220,7 @@ export default function Library({ me, albumId, openId, onSessionChange }: Props)
             <li><button type="button" className="quiet" onClick={newAlbum}>New album</button></li>
           </ul>
         )}
-        {errors.map((message, i) => (
-          <p className="error" role="alert" key={i}>{message}</p>
-        ))}
+        {error && <p className="error" role="alert">{error}</p>}
         {page?.items.length === 0 && (
           <p className="empty">
             {albums && albumId && !album
@@ -264,17 +272,12 @@ export default function Library({ me, albumId, openId, onSessionChange }: Props)
           hint={allSaved ? "You've saved everything here" : 'Tap photos to select them'}
           finding={finding}
           onSaved={onSaved}
-          onError={(e) => setErrors([e])}
+          onError={setError}
         />
       )}
       <div hidden={!!selected}>
-        <AddButton
-          albumId={albumId}
-          onDone={async (failures) => {
-            await refresh()
-            if (failures.length) setErrors(failures)
-          }}
-        />
+        <UploadNotice uploads={uploads} />
+        <AddButton uploads={uploads} albumId={albumId} />
       </div>
     </>
   )
@@ -426,26 +429,32 @@ function SaveButton({ items, hint, finding, onSaved, onError }: SaveProps) {
   )
 }
 
-function AddButton({ albumId, onDone }: { albumId: string | null; onDone: (failures: string[]) => void }) {
-  const [progress, setProgress] = useState<{ files: number; bytes: number; sent: number }>()
-
-  async function add(files: File[]) {
-    if (!files.length) return
-    setProgress({ files: files.length, bytes: files.reduce((sum, file) => sum + file.size, 0), sent: 0 })
-    const failures = await uploadAll(files, albumId, (bytes) =>
-      setProgress((progress) => progress && { ...progress, sent: progress.sent + bytes }),
-    )
-    setProgress(undefined)
-    onDone(failures)
-  }
-
-  const percent = progress ? Math.floor((progress.sent / progress.bytes) * 100) : 100
+/** What became of the last batch, above the button so it's seen however far down someone has scrolled. */
+function UploadNotice({ uploads: { result, tryAgain, dismiss } }: { uploads: Uploads }) {
+  const { unsent, refused, duplicates } = result
+  if (!unsent.length && !refused.length && !duplicates) return null
   return (
-    <label className="add" style={fill(percent)} aria-busy={!!progress}>
+    <section className="notice" aria-label="Uploads">
+      {unsent.length > 0 && (
+        <p role="alert">{countOf(unsent.length)} still to add. Check your connection, then try again.</p>
+      )}
+      {refused.map((message, i) => (
+        <p className="error" role="alert" key={i}>{message}</p>
+      ))}
+      {duplicates > 0 && <p role="status">Skipped {countOf(duplicates)} you'd already added.</p>}
+      <div>
+        {unsent.length > 0 && <button type="button" onClick={tryAgain}>Try again</button>}
+        <button type="button" className="quiet" onClick={dismiss}>{unsent.length ? 'Cancel' : 'OK'}</button>
+      </div>
+    </section>
+  )
+}
+
+function AddButton({ uploads: { progress, add }, albumId }: { uploads: Uploads; albumId: string | null }) {
+  return (
+    <label className="add" style={fill(progress?.percent ?? 100)} aria-busy={!!progress}>
       <span role="status">
-        {progress
-          ? `Adding ${countOf(progress.files)}, ${percent}%`
-          : 'Add photos and videos'}
+        {progress ? `Adding ${countOf(progress.files)}, ${progress.percent}%` : 'Add photos and videos'}
       </span>
       <input
         type="file"
@@ -453,7 +462,7 @@ function AddButton({ albumId, onDone }: { albumId: string | null; onDone: (failu
         multiple
         disabled={!!progress}
         onChange={(e) => {
-          add([...(e.target.files ?? [])])
+          add([...(e.target.files ?? [])], albumId)
           e.target.value = ''
         }}
       />

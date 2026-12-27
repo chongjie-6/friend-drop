@@ -510,6 +510,28 @@ main:has(.grid) {
   pointer-events: none;
 }
 
+.notice {
+  position: fixed;
+  inset: auto 16px calc(86px + env(safe-area-inset-bottom));
+  display: grid;
+  gap: 12px;
+  max-width: 420px;
+  max-height: 40dvh;
+  margin: 0 auto;
+  padding: 16px;
+  overflow: auto;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  box-shadow: 0 8px 24px #0004;
+  overflow-wrap: anywhere;
+}
+
+.notice div {
+  display: flex;
+  gap: 12px;
+}
+
 .viewer {
   width: 100%;
   max-width: none;
@@ -646,6 +668,7 @@ main:has(.grid) {
 .page [role='status'],
 .empty,
 .error,
+.notice,
 .menu:popover-open {
   animation: appear 200ms ease-out;
 }

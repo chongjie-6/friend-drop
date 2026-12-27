@@ -18,60 +18,96 @@ function typeOf(file: File) {
   return TYPE_BY_EXTENSION[extension] ?? file.type
 }
 
-/** Uploads two files at a time and returns a message for each one that failed. */
-export async function uploadAll(files: File[], albumId: string | null, onProgress: (bytes: number) => void) {
-  const failures: string[] = []
-  const queue = [...files]
+/** One picked file. It keeps track of what has arrived, so trying again carries on instead of starting over. */
+export type Upload = {
+  file: File
+  albumId: string | null
+  id?: string
+  partBytes: number
+  parts: unknown[]
+  sent: number
+}
+
+const keyOf = (file: File, albumId: string | null) => `${albumId} ${file.size} ${file.name}`
+
+/** Lines up picked files with any still unsent. Picking an unsent one again carries on with it. */
+export function queueUp(files: File[], albumId: string | null, unsent: Upload[]) {
+  const uploads = new Map(unsent.map((upload) => [keyOf(upload.file, upload.albumId), upload]))
+  for (const file of files) {
+    const key = keyOf(file, albumId)
+    uploads.set(key, { albumId, partBytes: 0, parts: [], sent: 0, ...uploads.get(key), file })
+  }
+  return [...uploads.values()]
+}
+
+/** Uploads two files at a time, and sorts out which ones to try again from the ones the site won't take. */
+export async function uploadAll(uploads: Upload[], onProgress: () => void) {
+  const queue = [...uploads]
+  const unsent: Upload[] = []
+  const refused: string[] = []
+  let duplicates = 0
   async function work() {
-    for (let file = queue.shift(); file; file = queue.shift()) {
-      let sent = 0
-      const size = file.size
+    for (let upload = queue.shift(); upload; upload = queue.shift()) {
       try {
-        await uploadOne(file, albumId, (bytes) => {
-          sent += bytes
-          onProgress(bytes)
-        })
+        if (!(await uploadOne(upload, onProgress))) duplicates++
       } catch (error) {
-        failures.push(`${file.name}: ${messageOf(error)}`)
-        onProgress(size - sent)
+        if (isRefusal(error)) {
+          refused.push(`${upload.file.name}: ${messageOf(error)}`)
+          discard(upload)
+        } else {
+          unsent.push(upload)
+          // Without a connection the rest would only fail too, a minute at a time.
+          if (!(error instanceof ApiError)) unsent.unshift(...queue.splice(0))
+          continue
+        }
       }
+      upload.sent = upload.file.size
+      onProgress()
     }
   }
 
   const awake = await navigator.wakeLock?.request('screen').catch(() => undefined)
   await Promise.all([work(), work()])
   await awake?.release()
-  return failures
+  return { unsent, refused, duplicates }
 }
 
-async function uploadOne(file: File, albumId: string | null, onProgress: (bytes: number) => void) {
+/** Frees the space a half-finished upload was holding. */
+export function discard({ id }: Upload) {
+  if (id) api(`media/${id}`, 'DELETE').catch(() => {})
+}
+
+/** Resolves to false if this person had already added the file. */
+async function uploadOne(upload: Upload, onProgress: () => void) {
+  const { file, albumId, parts } = upload
   const type = typeOf(file)
-  const { id, partBytes } = await retry(() =>
-    api<{ id: string; partBytes: number }>('media', 'POST', { name: file.name, type, size: file.size, albumId }),
-  )
-  try {
-    const parts: unknown[] = []
-    for (let start = 0; start < file.size; start += partBytes) {
-      const chunk = file.slice(start, start + partBytes)
-      parts.push(await retry(() => api(`media/${id}/parts/${parts.length + 1}`, 'PUT', chunk)))
-      onProgress(chunk.size)
-    }
-    await retry(() => api(`media/${id}/complete`, 'POST', parts))
-  } catch (error) {
-    api(`media/${id}`, 'DELETE').catch(() => {})
-    throw error
+  if (!upload.id) {
+    const started = await retry(() =>
+      api<{ id: string; partBytes?: number }>('media', 'POST', { name: file.name, type, size: file.size, albumId }),
+    )
+    if (!started.partBytes) return false
+    Object.assign(upload, started)
   }
-  await sendCopies(id, file, type).catch(() => {})
+  while (upload.sent < file.size) {
+    const chunk = file.slice(upload.sent, upload.sent + upload.partBytes)
+    parts.push(await retry(() => api(`media/${upload.id}/parts/${parts.length + 1}`, 'PUT', chunk)))
+    upload.sent += chunk.size
+    onProgress()
+  }
+  await retry(() => api(`media/${upload.id}/complete`, 'POST', parts))
+  await sendCopies(upload.id!, file, type).catch(() => {})
+  return true
 }
 
-/** Rides out dropped signal with waits of 1, 2 and 4 seconds, but not refusals like a full library. */
+const isRefusal = (error: unknown) => error instanceof ApiError && (error.status < 500 || error.status === 507)
+
+/** Rides out about a minute without signal, waiting 1, 2, 4 and up to 32 seconds between tries. */
 async function retry<T>(run: () => Promise<T>): Promise<T> {
   for (let wait = 1000; ; wait *= 2) {
     try {
       return await run()
     } catch (error) {
-      const refused = error instanceof ApiError && error.status < 500
-      if (refused || (error instanceof ApiError && error.status === 507) || wait > 4000) throw error
+      if (isRefusal(error) || wait > 32_000) throw error
       await new Promise((resolve) => setTimeout(resolve, wait))
     }
   }

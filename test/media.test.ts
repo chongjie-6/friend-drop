@@ -170,6 +170,50 @@ test('lighter copies of older photos stop once storage is full', async () => {
   await maya.send(`media/${id}`, 'DELETE')
 })
 
+test('adding a file again never makes a second copy, but does put it in the album', async () => {
+  const add = (friend: Friend, albumId: string | null, name = 'a.jpg', size = 10) =>
+    friend.send('media', 'POST', { name, type: 'image/jpeg', size, albumId })
+  const albumOf = (id: string) => app.env.DB.prepare('select albumId from media where id = ?').bind(id).first('albumId')
+  const newAlbum = async (name: string) =>
+    (await read<{ id: string }>(await maya.send('albums', 'POST', { name }))).id
+  const [beach, hike] = [await newAlbum('Beach'), await newAlbum('Hike')]
+  const id = await upload(maya, randomBytes(10), 'a.jpg', 'image/jpeg')
+  const before = await used()
+
+  assert.deepEqual(await (await add(maya, null)).json(), { id })
+  assert.equal(await albumOf(id), null)
+  assert.deepEqual(await (await add(maya, beach)).json(), { id })
+  assert.equal(await albumOf(id), beach)
+  assert.deepEqual(await (await add(maya, null)).json(), { id }, 'the front page already shows it')
+  assert.equal(await albumOf(id), beach)
+  assert.equal(await used(), before)
+
+  for (const [friend, albumId, name, size] of [
+    [tom, null, 'a.jpg', 10],
+    [maya, hike, 'a.jpg', 10],
+    [maya, null, 'b.jpg', 10],
+    [maya, null, 'a.jpg', 11],
+  ] as const) {
+    const res = await add(friend, albumId, name, size)
+    assert.equal(res.status, 201)
+    await friend.send(`media/${(await read<{ id: string }>(res)).id}`, 'DELETE')
+  }
+  await maya.send(`media/${id}`, 'DELETE')
+})
+
+test('starting a cut-off upload over frees the space the first try held', async () => {
+  const before = await used()
+  await start(maya, 5000)
+  await start(tom, 5000)
+  assert.equal(await used(), before + 10_000)
+  const { id } = await read<{ id: string }>(await start(maya, 5000))
+  assert.equal(await used(), before + 10_000)
+  assert.equal((await maya.send(`media/${id}/parts/1`, 'PUT', randomBytes(5000))).status, 200)
+
+  await app.env.DB.prepare('delete from media').run()
+  assert.equal(await used(), before)
+})
+
 test('unfinished, wrong-sized and unsupported uploads never show up', async () => {
   assert.equal((await start(maya, 10, 'page.html', 'text/html')).status, 415)
   assert.equal((await start(maya, 10, 'logo.svg', 'image/svg+xml')).status, 415)

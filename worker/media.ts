@@ -111,19 +111,35 @@ async function startUpload(request: Request, env: Env, viewer: Viewer) {
   if (typeof size !== 'number' || !Number.isSafeInteger(size) || size <= 0) return error('That file is empty', 400)
   if (!(await isAlbum(env, albumId))) return error('That album was deleted', 404)
 
+  // An album can't be missing a file its owner just picked for it, so a loose one moves in.
+  const existing = await env.DB.prepare(
+    `update media set albumId = coalesce(?1, albumId) where id = (
+       select id from media where ownerId = ?2 and name = ?3 and size = ?4 and uploadId is null
+         and (?1 is null or albumId is null or albumId = ?1)
+       order by albumId is null limit 1
+     ) returning id`,
+  )
+    .bind(albumId, viewer.id, name, size)
+    .first<string>('id')
+  if (existing) return Response.json({ id: existing })
+
   const id = crypto.randomUUID()
   const now = Date.now()
   const upload = await env.BUCKET.createMultipartUpload(originalKey(id), {
     httpMetadata: { contentType: type, contentDisposition: `attachment; filename*=UTF-8''${encodeRfc8187(name)}` },
   })
-  // R2 drops unfinished uploads after a week, so rows that old hold space for nothing.
-  const [, { meta }] = await env.DB.batch([
-    env.DB.prepare('delete from media where uploadId is not null and createdAt < ?').bind(now - WEEK),
+  // Unfinished uploads hold space for nothing once R2 drops them after a week, or their owner starts over.
+  const [{ results: abandoned }, { meta }] = await env.DB.batch<Media>([
+    env.DB.prepare(
+      `delete from media where uploadId is not null
+         and (createdAt < ? or (ownerId = ? and name = ? and size = ? and albumId is ?)) returning id, uploadId`,
+    ).bind(now - WEEK, viewer.id, name, size, albumId),
     env.DB.prepare(
       `insert into media (id, ownerId, name, type, size, uploadId, createdAt, albumId)
        select ?, ?, ?, ?, ?, ?, ?, ? where (select bytes from storage) + ? <= ?`,
     ).bind(id, viewer.id, name, type, size, upload.uploadId, now, albumId, size, STORAGE_BYTES),
   ])
+  await Promise.all(abandoned.map((media) => abort(env, media)))
   if (!meta.changes) {
     await upload.abort()
     return error('Storage is full. Delete something to make room.', 507)
@@ -213,12 +229,15 @@ async function move(request: Request, env: Env, media: Media) {
 const isAlbum = async (env: Env, id: unknown): Promise<boolean> =>
   id === null || (typeof id === 'string' && (await albumExists(env, id)))
 
+async function abort(env: Env, { id, uploadId }: Pick<Media, 'id' | 'uploadId'>) {
+  if (!uploadId) return
+  await env.BUCKET.resumeMultipartUpload(originalKey(id), uploadId)
+    .abort()
+    .catch(() => {})
+}
+
 async function remove(env: Env, media: Media) {
-  if (media.uploadId) {
-    await env.BUCKET.resumeMultipartUpload(originalKey(media.id), media.uploadId)
-      .abort()
-      .catch(() => {})
-  }
+  await abort(env, media)
   await env.BUCKET.delete([originalKey(media.id), copyKey(media.id, 'thumb'), copyKey(media.id, 'view')])
   await env.DB.prepare('delete from media where id = ?').bind(media.id).run()
   return Response.json({ id: media.id })
