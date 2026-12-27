@@ -1,6 +1,6 @@
 import { betterAuth } from 'better-auth'
 import { handleAlbums } from './albums.ts'
-import { error } from './http.ts'
+import { error, readBody } from './http.ts'
 import { handleMedia, STORAGE_BYTES } from './media.ts'
 import { hash, isStretched, verify } from './password.ts'
 
@@ -44,7 +44,7 @@ const canSetPassword = (session: { createdAt: Date }) => Date.now() - session.cr
 
 /** Adds or replaces a password, and signs the person out everywhere else. */
 async function setPassword(request: Request, env: Env, session: { id: string; userId: string; createdAt: Date }) {
-  const body = await request.json<{ password?: unknown }>().catch(() => null)
+  const body = await readBody<{ password?: unknown }>(request)
   if (!isStretched(body?.password)) return error('That password could not be read. Try again.', 400)
   if (!canSetPassword(session)) {
     return error('To keep your account safe, sign out and back in before setting a password.', 403)
@@ -61,10 +61,13 @@ async function setPassword(request: Request, env: Env, session: { id: string; us
   return Response.json({ hasPassword: true })
 }
 
+/** Everyone the admin decides about, so the waiting count always matches the list. Bind the admin's email. */
+const FRIENDS = 'emailVerified = 1 and lower(email) <> lower(?)'
+
 async function handlePeople(request: Request, path: string, env: Env) {
   if (path === '/api/people' && request.method === 'GET') {
     const { results } = await env.DB.prepare(
-      'select id, name, email, approved from user where emailVerified = 1 and lower(email) <> lower(?) order by createdAt desc',
+      `select id, name, email, approved from user where ${FRIENDS} order by createdAt desc`,
     )
       .bind(env.ADMIN_EMAIL)
       .all<{ approved: number }>()
@@ -73,7 +76,7 @@ async function handlePeople(request: Request, path: string, env: Env) {
 
   const id = path.match(/^\/api\/people\/([\w-]+)$/)?.[1]
   if (id && request.method === 'PATCH') {
-    const body = await request.json<{ approved?: unknown }>().catch(() => null)
+    const body = await readBody<{ approved?: unknown }>(request)
     if (typeof body?.approved !== 'boolean') return error('Send approved as true or false', 400)
     const { meta } = await env.DB.prepare('update user set approved = ? where id = ? and emailVerified = 1')
       .bind(body.approved ? 1 : 0, id)
@@ -107,9 +110,7 @@ export default {
 
     if (path === '/api/me') {
       const waiting = isAdmin
-        ? await env.DB.prepare(
-            'select count(*) as n from user where approved = 0 and emailVerified = 1 and lower(email) <> lower(?)',
-          )
+        ? await env.DB.prepare(`select count(*) as n from user where approved = 0 and ${FRIENDS}`)
             .bind(env.ADMIN_EMAIL)
             .first<number>('n')
         : 0

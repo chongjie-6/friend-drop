@@ -1,6 +1,7 @@
-import { CONVERTIBLE, hasView, isHeic, sendsView } from '../src/view.ts'
+import { mayEdit } from '../src/access.ts'
+import { CONVERTIBLE, hasView, isHeic, sendsView, THUMB_PIXELS, VIEW_PIXELS } from '../src/view.ts'
 import { albumExists } from './albums.ts'
-import { error, type Viewer } from './http.ts'
+import { error, readBody, type Viewer } from './http.ts'
 
 const TYPES = [
   'image/jpeg',
@@ -23,8 +24,16 @@ const WEEK = 7 * 24 * 60 * 60 * 1000
 
 /** Copies kept beside each original: square thumbnails, and lighter versions to open full screen. */
 const COPIES = {
-  thumb: { maxBytes: 1024 * 1024, transform: { width: 480, height: 480, fit: 'cover' }, format: 'image/jpeg' },
-  view: { maxBytes: 10 * 1024 * 1024, transform: { width: 2048, height: 2048, fit: 'scale-down' }, format: 'image/webp' },
+  thumb: {
+    maxBytes: 1024 * 1024,
+    transform: { width: THUMB_PIXELS, height: THUMB_PIXELS, fit: 'cover' },
+    format: 'image/jpeg',
+  },
+  view: {
+    maxBytes: 10 * 1024 * 1024,
+    transform: { width: VIEW_PIXELS, height: VIEW_PIXELS, fit: 'scale-down' },
+    format: 'image/webp',
+  },
 } satisfies Record<string, { maxBytes: number; transform: ImageTransform; format: ImageOutputOptions['format'] }>
 
 type Copy = keyof typeof COPIES
@@ -56,7 +65,7 @@ export async function handleMedia(request: Request, url: URL, env: Env, ctx: Exe
     return error('Not found', 404)
   }
   if (id === 'saved' && request.method === 'POST') {
-    const ids = await request.json().catch(() => null)
+    const ids = await readBody(request)
     if (!Array.isArray(ids)) return error('Send the list of saved items', 400)
     await markSaved(env, viewer, ids)
     return Response.json({ saved: true })
@@ -69,7 +78,7 @@ export async function handleMedia(request: Request, url: URL, env: Env, ctx: Exe
   if (request.method === 'GET' && isCopy(action)) return serveCopy(request, url, env, id, action)
 
   const media = await env.DB.prepare('select * from media where id = ?').bind(id).first<Media>()
-  if (!media || !(media.ownerId === viewer.id || viewer.isAdmin)) return error('Not found', 404)
+  if (!media || !mayEdit(viewer, media)) return error('Not found', 404)
 
   if (route === 'PUT parts') return uploadPart(request, env, media, Number(part))
   if (route === 'POST complete') return completeUpload(request, env, ctx, media)
@@ -105,7 +114,7 @@ async function list(url: URL, env: Env, viewer: Viewer) {
 }
 
 async function startUpload(request: Request, env: Env, viewer: Viewer) {
-  const body = await request.json<Partial<Record<'name' | 'type' | 'size' | 'albumId', unknown>>>().catch(() => null)
+  const body = await readBody<Partial<Record<'name' | 'type' | 'size' | 'albumId', unknown>>>(request)
   const { name, type, size, albumId = null } = body ?? {}
   if (typeof name !== 'string' || !name || name.length > 255) return error('That file needs a shorter name', 400)
   if (typeof type !== 'string' || !TYPES.includes(type)) return error("That kind of file isn't supported", 415)
@@ -164,7 +173,7 @@ async function uploadPart(request: Request, env: Env, media: Media, part: number
 
 async function completeUpload(request: Request, env: Env, ctx: ExecutionContext, media: Media) {
   if (!media.uploadId) return Response.json({ id: media.id })
-  const parts = await request.json<R2UploadedPart[]>().catch(() => null)
+  const parts = await readBody<R2UploadedPart[]>(request)
   if (!Array.isArray(parts)) return error('Send the list of parts', 400)
 
   // If an earlier try finished but its reply got lost, the file is already there.

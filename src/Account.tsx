@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, messageOf, type Me, type Person } from './api.ts'
+import ErrorText from './ErrorText.tsx'
 import { MIN_PASSWORD, stretch } from './password.ts'
 
 export default function Account({ me, onSignOut, onChange }: { me: Me; onSignOut: () => void; onChange: () => void }) {
@@ -76,7 +77,7 @@ export function PasswordForm({ me, onSaved }: { me: Me; onSaved: () => void }) {
         </button>
       </form>
       {state === 'saved' && <p role="status">Password saved.</p>}
-      {error && <p className="error" role="alert">{error}</p>}
+      <ErrorText text={error} />
     </>
   )
 }
@@ -138,7 +139,7 @@ function People({ onChange }: { onChange: () => void }) {
 
   return (
     <>
-      {error && <p className="error" role="alert">{error}</p>}
+      <ErrorText text={error} />
       {people && (
         <>
           <section>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createAuthClient } from 'better-auth/client'
 import Account, { PasswordForm } from './Account.tsx'
+import ErrorText from './ErrorText.tsx'
 import Library from './Library.tsx'
 import { api, messageOf, useRoute, type Me } from './api.ts'
 import { stretch } from './password.ts'
@@ -117,7 +118,7 @@ function PasswordPrompt({ me, onSaved, onLater }: { me: Me; onSaved: () => void;
             <GoogleLogo />
             Continue with Google
           </button>
-          {error && <p className="error" role="alert">{error}</p>}
+          <ErrorText text={error} />
         </>
       )}
       <button type="button" className="quiet" onClick={onLater}>Not now</button>
@@ -147,8 +148,8 @@ function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
             ? "That email and password don't match. You can only use a password after setting one on your Account page."
             : "Couldn't sign in. Try again.",
       )
-    } catch {
-      setError("Can't connect. Check your internet and try again.")
+    } catch (e) {
+      setError(messageOf(e))
     } finally {
       setPending(false)
     }
@@ -164,7 +165,7 @@ function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
 
   return (
     <Envelope title="Shared photos" text="One place for everyone's photos and videos, whatever phone they're on.">
-      {error && <p className="error" role="alert">{error}</p>}
+      <ErrorText text={error} />
       {withPassword ? (
         <form onSubmit={signInWithPassword}>
           <input name="email" type="email" aria-label="Email" placeholder="Email" autoComplete="username" required />

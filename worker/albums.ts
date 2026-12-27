@@ -1,4 +1,5 @@
-import { error, type Viewer } from './http.ts'
+import { mayEdit } from '../src/access.ts'
+import { error, readBody, type Viewer } from './http.ts'
 
 export async function handleAlbums(request: Request, url: URL, env: Env, viewer: Viewer) {
   const id = url.pathname.split('/')[3]
@@ -16,7 +17,7 @@ export async function handleAlbums(request: Request, url: URL, env: Env, viewer:
   }
 
   if (!id && request.method === 'POST') {
-    const name = nameIn(await readBody(request))
+    const name = nameIn(await readBody<Body>(request))
     if (!name) return error('Give the album a name under 80 characters', 400)
     const album = { id: crypto.randomUUID(), name, ownerId: viewer.id, coverId: null, chosenId: null }
     await env.DB.prepare('insert into album (id, name, ownerId, createdAt) values (?, ?, ?, ?)')
@@ -26,10 +27,10 @@ export async function handleAlbums(request: Request, url: URL, env: Env, viewer:
   }
 
   const album = id && (await env.DB.prepare('select ownerId from album where id = ?').bind(id).first<{ ownerId: string }>())
-  if (!album || !(album.ownerId === viewer.id || viewer.isAdmin)) return error('Not found', 404)
+  if (!album || !mayEdit(viewer, album)) return error('Not found', 404)
 
   if (request.method === 'PATCH') {
-    const body = await readBody(request)
+    const body = await readBody<Body>(request)
     if (body?.coverId !== undefined) return chooseCover(env, id, body.coverId)
     const name = nameIn(body)
     if (!name) return error('Give the album a name under 80 characters', 400)
@@ -54,11 +55,9 @@ async function chooseCover(env: Env, id: string, coverId: unknown) {
   return meta.changes ? Response.json({ id, coverId }) : error("That isn't in this album any more", 404)
 }
 
-type Body = { name?: unknown; coverId?: unknown } | null
+type Body = { name?: unknown; coverId?: unknown }
 
-const readBody = (request: Request) => request.json<Body>().catch(() => null)
-
-function nameIn(body: Body) {
+function nameIn(body: Body | null) {
   const name = typeof body?.name === 'string' ? body.name.trim() : ''
   return name.length <= 80 ? name : ''
 }

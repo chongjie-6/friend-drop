@@ -1,5 +1,9 @@
 type Photo = { type: string; size: number }
 
+/** How big the copies are, whether a phone or Cloudflare makes them. */
+export const THUMB_PIXELS = 480
+export const VIEW_PIXELS = 2048
+
 const LIGHT = 2e6
 /** Cloudflare can't convert anything bigger. */
 export const CONVERTIBLE = 20 * 1024 * 1024
