@@ -18,7 +18,7 @@ function typeOf(file: File) {
 }
 
 /** Uploads two files at a time and returns a message for each one that failed. */
-export async function uploadAll(files: File[], onProgress: (bytes: number) => void) {
+export async function uploadAll(files: File[], albumId: string | null, onProgress: (bytes: number) => void) {
   const failures: string[] = []
   const queue = [...files]
   async function work() {
@@ -26,7 +26,7 @@ export async function uploadAll(files: File[], onProgress: (bytes: number) => vo
       let sent = 0
       const size = file.size
       try {
-        await uploadOne(file, (bytes) => {
+        await uploadOne(file, albumId, (bytes) => {
           sent += bytes
           onProgress(bytes)
         })
@@ -43,10 +43,10 @@ export async function uploadAll(files: File[], onProgress: (bytes: number) => vo
   return failures
 }
 
-async function uploadOne(file: File, onProgress: (bytes: number) => void) {
+async function uploadOne(file: File, albumId: string | null, onProgress: (bytes: number) => void) {
   const type = typeOf(file)
   const { id, partBytes } = await retry(() =>
-    api<{ id: string; partBytes: number }>('media', 'POST', { name: file.name, type, size: file.size }),
+    api<{ id: string; partBytes: number }>('media', 'POST', { name: file.name, type, size: file.size, albumId }),
   )
   try {
     const parts: unknown[] = []

@@ -1,3 +1,4 @@
+import { albumExists } from './albums.ts'
 import { error, type Viewer } from './http.ts'
 
 const TYPES = [
@@ -61,30 +62,34 @@ export async function handleMedia(request: Request, url: URL, env: Env, viewer: 
   if (route === 'PUT parts') return uploadPart(request, env, media, Number(part))
   if (route === 'POST complete') return completeUpload(request, env, media)
   if (request.method === 'PUT' && isCopy(action)) return receiveCopy(request, env, media, action)
+  if (route === 'PATCH ') return move(request, env, media)
   if (route === 'DELETE ') return remove(env, media)
   return error('Not found', 404)
 }
 
 async function list(url: URL, env: Env) {
   const [createdAt, id] = (url.searchParams.get('before') ?? `${Number.MAX_SAFE_INTEGER}_`).split('_')
+  const album = url.searchParams.get('album')
   const { results } = await env.DB.prepare(
-    `select media.id, media.name, media.type, media.size, media.createdAt, media.ownerId, user.name as ownerName
+    `select media.id, media.name, media.type, media.size, media.createdAt, media.ownerId, media.albumId,
+       user.name as ownerName
      from media join user on user.id = media.ownerId
-     where media.uploadId is null and (media.createdAt, media.id) < (?, ?)
+     where media.uploadId is null and (media.createdAt, media.id) < (?, ?) ${album ? 'and media.albumId = ?' : ''}
      order by media.createdAt desc, media.id desc limit ?`,
   )
-    .bind(Number(createdAt), id ?? '', PAGE)
+    .bind(Number(createdAt), id ?? '', ...(album ? [album] : []), PAGE)
     .all<Media>()
   const last = results.length === PAGE ? results[PAGE - 1] : null
   return Response.json({ items: results, next: last && `${last.createdAt}_${last.id}` })
 }
 
 async function startUpload(request: Request, env: Env, viewer: Viewer) {
-  const body = await request.json<Partial<Record<'name' | 'type' | 'size', unknown>>>().catch(() => null)
-  const { name, type, size } = body ?? {}
+  const body = await request.json<Partial<Record<'name' | 'type' | 'size' | 'albumId', unknown>>>().catch(() => null)
+  const { name, type, size, albumId = null } = body ?? {}
   if (typeof name !== 'string' || !name || name.length > 255) return error('That file needs a shorter name', 400)
   if (typeof type !== 'string' || !TYPES.includes(type)) return error("That kind of file isn't supported", 415)
   if (typeof size !== 'number' || !Number.isSafeInteger(size) || size <= 0) return error('That file is empty', 400)
+  if (!(await isAlbum(env, albumId))) return error('That album was deleted', 404)
 
   const id = crypto.randomUUID()
   const now = Date.now()
@@ -95,9 +100,9 @@ async function startUpload(request: Request, env: Env, viewer: Viewer) {
   const [, { meta }] = await env.DB.batch([
     env.DB.prepare('delete from media where uploadId is not null and createdAt < ?').bind(now - WEEK),
     env.DB.prepare(
-      `insert into media (id, ownerId, name, type, size, uploadId, createdAt)
-       select ?, ?, ?, ?, ?, ?, ? where (select bytes from storage) + ? <= ?`,
-    ).bind(id, viewer.id, name, type, size, upload.uploadId, now, size, STORAGE_BYTES),
+      `insert into media (id, ownerId, name, type, size, uploadId, createdAt, albumId)
+       select ?, ?, ?, ?, ?, ?, ?, ? where (select bytes from storage) + ? <= ?`,
+    ).bind(id, viewer.id, name, type, size, upload.uploadId, now, albumId, size, STORAGE_BYTES),
   ])
   if (!meta.changes) {
     await upload.abort()
@@ -169,6 +174,18 @@ async function serveCopy(request: Request, url: URL, env: Env, id: string, copy:
   }
   return serve(request, url, env, copyKey(id, copy))
 }
+
+async function move(request: Request, env: Env, media: Media) {
+  const body = await request.json<{ albumId?: unknown }>().catch(() => null)
+  const albumId = body?.albumId
+  if (!(await isAlbum(env, albumId))) return error('That album was deleted', 404)
+  await env.DB.prepare('update media set albumId = ? where id = ?').bind(albumId, media.id).run()
+  return Response.json({ id: media.id, albumId })
+}
+
+/** Null counts, since it means "not in an album". */
+const isAlbum = async (env: Env, id: unknown): Promise<boolean> =>
+  id === null || (typeof id === 'string' && (await albumExists(env, id)))
 
 async function remove(env: Env, media: Media) {
   if (media.uploadId) {

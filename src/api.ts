@@ -19,7 +19,10 @@ export type Media = {
   createdAt: number
   ownerId: string
   ownerName: string
+  albumId: string | null
 }
+
+export type Album = { id: string; name: string; ownerId: string; coverId: string | null }
 
 export const isHeic = (type: string) => type === 'image/heic' || type === 'image/heif'
 

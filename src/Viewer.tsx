@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { api, isHeic, messageOf, type Media } from './api.ts'
+import { api, isHeic, messageOf, type Album, type Media } from './api.ts'
 
 const isApple =
   /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
@@ -7,14 +7,18 @@ const SHARE_LIMIT = 200 * 1024 * 1024
 
 type Props = {
   items: Media[]
+  albums: Album[]
   startId: string
-  canDelete: (item: Media) => boolean
+  hrefOf: (id: string) => string
+  canEdit: (item: Media) => boolean
   onClose: () => void
+  onMoved: (id: string, albumId: string | null) => void
   onDeleted: (id: string) => void
   onNearEnd: () => void
 }
 
-export default function Viewer({ items, startId, canDelete, onClose, onDeleted, onNearEnd }: Props) {
+export default function Viewer(props: Props) {
+  const { items, albums, startId, hrefOf, canEdit, onClose, onMoved, onDeleted, onNearEnd } = props
   const dialog = useRef<HTMLDialogElement>(null)
   const strip = useRef<HTMLUListElement>(null)
   const [currentId, setCurrentId] = useState(startId)
@@ -47,15 +51,29 @@ export default function Viewer({ items, startId, canDelete, onClose, onDeleted, 
     setError('')
   }
 
+  /** Shows the next item, for when the open one is about to leave this list. */
+  function stepAside() {
+    const neighbour = items[index + 1] ?? items[index - 1]
+    if (!neighbour) return onClose()
+    history.replaceState(null, '', hrefOf(neighbour.id))
+    setCurrentId(neighbour.id)
+  }
+
+  async function move(albumId: string | null) {
+    try {
+      await api(`media/${item.id}`, 'PATCH', { albumId })
+      if (hrefOf('').includes('album=')) stepAside()
+      onMoved(item.id, albumId)
+    } catch (e) {
+      setError(messageOf(e))
+    }
+  }
+
   async function remove() {
     if (!confirm("Delete this for everyone? This can't be undone.")) return
     try {
       await api(`media/${item.id}`, 'DELETE')
-      const neighbour = items[index + 1] ?? items[index - 1]
-      if (neighbour) {
-        history.replaceState(null, '', `#photo=${neighbour.id}`)
-        setCurrentId(neighbour.id)
-      } else onClose()
+      stepAside()
       onDeleted(item.id)
     } catch (e) {
       setError(messageOf(e))
@@ -89,7 +107,15 @@ export default function Viewer({ items, startId, canDelete, onClose, onDeleted, 
       {error && <p className="error" role="alert">{error}</p>}
       <div className="bar">
         <Save key={item.id} item={item} onError={setError} />
-        {canDelete(item) && <button type="button" className="danger" onClick={remove}>Delete</button>}
+        {canEdit(item) && (
+          <>
+            <select aria-label="Album" value={item.albumId ?? ''} onChange={(e) => move(e.target.value || null)}>
+              <option value="">No album</option>
+              {albums.map((album) => <option key={album.id} value={album.id}>{album.name}</option>)}
+            </select>
+            <button type="button" className="danger" onClick={remove}>Delete</button>
+          </>
+        )}
       </div>
     </dialog>
   )

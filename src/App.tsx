@@ -54,7 +54,8 @@ export default function App() {
     )
   }
   if (route.has('account')) return <Account me={me} onSignOut={signOut} onChange={load} />
-  return <Library me={me} onSessionChange={load} />
+  const albumId = route.get('album')
+  return <Library key={albumId} albumId={albumId} me={me} onSessionChange={load} />
 }
 
 function SignIn() {
