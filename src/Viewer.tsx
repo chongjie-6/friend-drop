@@ -62,7 +62,7 @@ export default function Viewer(props: Props) {
   async function move(albumId: string | null) {
     try {
       await api(`media/${item.id}`, 'PATCH', { albumId })
-      if (hrefOf('').includes('album=')) stepAside()
+      if (/album=[^&]/.test(hrefOf(''))) stepAside()
       onMoved(item.id, albumId)
     } catch (e) {
       setError(messageOf(e))
