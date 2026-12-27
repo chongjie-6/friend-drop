@@ -2,7 +2,7 @@ import { api, ApiError, messageOf } from './api.ts'
 import { sendsView } from './view.ts'
 
 const THUMB_PIXELS = 480
-const VIEW_PIXELS = 2560
+const VIEW_PIXELS = 2048
 const TYPE_BY_EXTENSION: Record<string, string> = {
   mov: 'video/quicktime',
   mp4: 'video/mp4',

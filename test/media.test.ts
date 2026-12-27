@@ -184,7 +184,10 @@ test('a big photo gets its lighter copy in the background, before anyone opens i
   const id = await upload(maya, BIG_JPEG, 'beach.jpg', 'image/jpeg')
   for (let tries = 0; tries < 30 && (await used()) === before + BIG_JPEG.length; tries++) await sleep(100)
   const made = await app.env.BUCKET.head(`view/${id}`)
-  assert.equal(made?.httpMetadata?.contentType, 'image/jpeg')
+  assert.equal(made?.httpMetadata?.contentType, 'image/webp')
+  const opened = await tom.send(`media/${id}/view`)
+  assert.equal(opened.headers.get('content-type'), 'image/webp')
+  assert.equal((await bytesOf(opened)).toString('latin1', 8, 12), 'WEBP')
   assert.equal(await used(), before + BIG_JPEG.length + made!.size)
 
   await maya.send(`media/${id}`, 'DELETE')

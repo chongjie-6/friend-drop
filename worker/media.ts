@@ -19,11 +19,11 @@ const PART_BYTES = 5 * 1024 * 1024
 const PAGE = 60
 const WEEK = 7 * 24 * 60 * 60 * 1000
 
-/** JPEG copies kept beside each original: square thumbnails, and lighter versions to open full screen. */
+/** Copies kept beside each original: square thumbnails, and lighter versions to open full screen. */
 const COPIES = {
-  thumb: { maxBytes: 1024 * 1024, transform: { width: 480, height: 480, fit: 'cover' } },
-  view: { maxBytes: 10 * 1024 * 1024, transform: { width: 2560, height: 2560, fit: 'scale-down' } },
-} satisfies Record<string, { maxBytes: number; transform: ImageTransform }>
+  thumb: { maxBytes: 1024 * 1024, transform: { width: 480, height: 480, fit: 'cover' }, format: 'image/jpeg' },
+  view: { maxBytes: 10 * 1024 * 1024, transform: { width: 2048, height: 2048, fit: 'scale-down' }, format: 'image/webp' },
+} satisfies Record<string, { maxBytes: number; transform: ImageTransform; format: ImageOutputOptions['format'] }>
 
 type Copy = keyof typeof COPIES
 
@@ -179,17 +179,19 @@ async function completeUpload(request: Request, env: Env, ctx: ExecutionContext,
 
 async function receiveCopy(request: Request, env: Env, media: Media, copy: Copy) {
   const size = Number(request.headers.get('content-length'))
-  if (request.headers.get('content-type') !== 'image/jpeg') return error('Copies must be JPEG', 415)
+  const type = request.headers.get('content-type')
+  // iPhone browsers can't make WebP, so phones send JPEG.
+  if (type !== 'image/jpeg') return error('Copies must be JPEG', 415)
   if (!(size > 0 && size <= COPIES[copy].maxBytes)) return error('That copy is too big', 413)
-  await saveCopy(env, media.id, copy, await request.arrayBuffer())
+  await saveCopy(env, media.id, copy, await request.arrayBuffer(), type)
   return Response.json({ id: media.id })
 }
 
-async function saveCopy(env: Env, id: string, copy: Copy, jpeg: ArrayBuffer) {
+async function saveCopy(env: Env, id: string, copy: Copy, image: ArrayBuffer, contentType: string) {
   const replaced = await env.BUCKET.head(copyKey(id, copy))
-  await env.BUCKET.put(copyKey(id, copy), jpeg, { httpMetadata: { contentType: 'image/jpeg' } })
+  await env.BUCKET.put(copyKey(id, copy), image, { httpMetadata: { contentType } })
   const { meta } = await env.DB.prepare('update media set extraBytes = extraBytes + ? where id = ?')
-    .bind(jpeg.byteLength - (replaced?.size ?? 0), id)
+    .bind(image.byteLength - (replaced?.size ?? 0), id)
     .run()
   if (!meta.changes) await env.BUCKET.delete(copyKey(id, copy))
 }
@@ -211,8 +213,8 @@ async function makeCopy(env: Env, id: string, copy: Copy) {
   try {
     const result = await env.IMAGES.input(original.body)
       .transform(COPIES[copy].transform)
-      .output({ format: 'image/jpeg', quality: 80 })
-    await saveCopy(env, id, copy, await result.response().arrayBuffer())
+      .output({ format: COPIES[copy].format, quality: 80 })
+    await saveCopy(env, id, copy, await result.response().arrayBuffer(), COPIES[copy].format)
     return true
   } catch (e) {
     console.error(`Couldn't make the ${copy} for ${id}`, e)
