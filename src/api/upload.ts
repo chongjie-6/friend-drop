@@ -78,9 +78,7 @@ export async function uploadAll(uploads: Upload[], onProgress: () => void, cance
     }
   }
 
-  const awake = await navigator.wakeLock?.request('screen').catch(() => undefined)
   await Promise.all([work(), work(), work(), work()])
-  await awake?.release()
   return { unsent, refused, duplicates }
 }
 
