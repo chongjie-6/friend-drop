@@ -40,7 +40,9 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
   const canEdit = (thing: { ownerId: string }) => me.isAdmin || thing.ownerId === me.id
   const editable = album && canEdit(album) ? album : undefined
   const hasItems = !isHome && Boolean(page?.items.length)
-  const allSaved = page && !page.next && page.items.every((item) => item.saved)
+  /** Whoever added something most likely still has it. */
+  const isNew = (item: Media) => !item.saved && item.ownerId !== me.id
+  const nothingNew = page && !page.next && !page.items.some(isNew)
   const chosen = page?.items.filter((item) => selected?.has(item.id)) ?? []
   const older = (before: string) => api<Page>(`media?${new URLSearchParams({ ...inAlbum, before })}`)
   const hrefOf = (id: string) => `#${new URLSearchParams({ ...inAlbum, photo: id })}`
@@ -90,7 +92,7 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
   async function selectAll(onlyNew: boolean) {
     if (!page) return
     let { items, next } = page
-    const pick = (items: Media[]) => new Set(items.filter((item) => !(onlyNew && item.saved)).map((item) => item.id))
+    const pick = (items: Media[]) => new Set(items.filter((item) => !onlyNew || isNew(item)).map((item) => item.id))
     setSelected(pick(items))
     setFinding(true)
     try {
@@ -289,7 +291,7 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
       {selected && (
         <SaveButton
           items={chosen}
-          hint={allSaved ? "You've saved everything here" : 'Tap photos to select them'}
+          hint={nothingNew ? 'Nothing new to save here' : 'Tap photos to select them'}
           finding={finding}
           onSaved={onSaved}
           onError={setError}
