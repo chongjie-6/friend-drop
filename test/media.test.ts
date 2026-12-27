@@ -4,6 +4,10 @@ import { after, before, test } from 'node:test'
 import { read, startApp } from './helpers.ts'
 
 const MB = 1024 * 1024
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==',
+  'base64',
+)
 type Friend = Awaited<ReturnType<Awaited<ReturnType<typeof startApp>>['signIn']>>
 type List = { items: { id: string; name: string; ownerName: string; saved: boolean }[]; next: string | null }
 
@@ -126,22 +130,18 @@ test('each person can tell which items they have already saved', async () => {
 
 test("photos get a JPEG copy even when the uploader's phone can't make one", async () => {
   const before = await used()
-  const png = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==',
-    'base64',
-  )
-  const id = await upload(maya, png, 'dot.png', 'image/png')
+  const id = await upload(maya, PNG, 'dot.png', 'image/png')
   const made = await tom.send(`media/${id}/thumb`)
   assert.equal(made.headers.get('content-type'), 'image/jpeg')
   const jpeg = await bytesOf(made)
   assert.deepEqual([...jpeg.subarray(0, 2)], [0xff, 0xd8])
-  assert.equal(await used(), before + png.length + jpeg.length)
+  assert.equal(await used(), before + PNG.length + jpeg.length)
   assert.ok((await bytesOf(await tom.send(`media/${id}/thumb`))).equals(jpeg), 'made once, then reused')
 
   const view = () => maya.send(`media/${id}/view`, 'PUT', randomBytes(500), { 'content-type': 'image/jpeg' })
   await view()
   await view()
-  assert.equal(await used(), before + png.length + jpeg.length + 500, 'sending a copy twice counts once')
+  assert.equal(await used(), before + PNG.length + jpeg.length + 500, 'sending a copy twice counts once')
 
   const video = await upload(maya, randomBytes(50))
   assert.equal((await tom.send(`media/${video}/thumb`)).status, 404)
@@ -149,6 +149,25 @@ test("photos get a JPEG copy even when the uploader's phone can't make one", asy
   await owner.send(`media/${video}`, 'DELETE')
   assert.equal(await used(), before)
   assert.equal((await app.env.BUCKET.list()).objects.length, 0)
+})
+
+test('lighter copies of older photos stop once storage is full', async () => {
+  const id = await upload(maya, PNG, 'pixel.png', 'image/png')
+  const { limit } = await read<{ limit: number }>(await owner.send('storage'))
+  const before = await used()
+  const fill = (bytes: number) => app.env.DB.prepare('update storage set bytes = ?').bind(bytes).run()
+
+  await fill(limit)
+  const full = await tom.send(`media/${id}/view`)
+  await full.arrayBuffer()
+  assert.equal(full.status, 404)
+  assert.equal(await used(), limit)
+
+  await fill(before)
+  const roomy = await tom.send(`media/${id}/view`)
+  await roomy.arrayBuffer()
+  assert.equal(roomy.status, 200)
+  await maya.send(`media/${id}`, 'DELETE')
 })
 
 test('unfinished, wrong-sized and unsupported uploads never show up', async () => {

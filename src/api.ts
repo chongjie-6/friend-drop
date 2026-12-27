@@ -27,8 +27,6 @@ export type Media = {
 
 export type Album = { id: string; name: string; ownerId: string; coverId: string | null }
 
-export const isHeic = (type: string) => type === 'image/heic' || type === 'image/heif'
-
 export type Page = { items: Media[]; next: string | null }
 
 export class ApiError extends Error {

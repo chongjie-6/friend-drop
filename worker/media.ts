@@ -18,7 +18,7 @@ const PART_BYTES = 5 * 1024 * 1024
 const PAGE = 60
 const WEEK = 7 * 24 * 60 * 60 * 1000
 
-/** JPEG copies kept beside each original: square thumbnails, and viewable versions of HEIC photos. */
+/** JPEG copies kept beside each original: square thumbnails, and lighter versions to open full screen. */
 const COPIES = {
   thumb: { maxBytes: 1024 * 1024, transform: { width: 480, height: 480, fit: 'cover' } },
   view: { maxBytes: 10 * 1024 * 1024, transform: { width: 2560, height: 2560, fit: 'scale-down' } },
@@ -182,7 +182,10 @@ async function serveCopy(request: Request, url: URL, env: Env, id: string, copy:
   if (saved.status !== 404) return saved
 
   const original = await env.BUCKET.get(originalKey(id))
-  if (!original?.httpMetadata?.contentType?.startsWith('image/') || original.size > IMAGES_INPUT_BYTES) return saved
+  const type = original?.httpMetadata?.contentType ?? ''
+  if (!original || !type.startsWith('image/') || original.size > IMAGES_INPUT_BYTES) return saved
+  // Only HEIC photos need a view copy to be seen at all, so the rest go without once storage is full.
+  if (copy === 'view' && !/hei[cf]$/.test(type) && (await isFull(env))) return saved
   try {
     const result = await env.IMAGES.input(original.body)
       .transform(COPIES[copy].transform)
@@ -194,6 +197,9 @@ async function serveCopy(request: Request, url: URL, env: Env, id: string, copy:
   }
   return serve(request, url, env, copyKey(id, copy))
 }
+
+const isFull = async (env: Env) =>
+  (await env.DB.prepare('select bytes >= ? as full from storage').bind(STORAGE_BYTES).first('full')) === 1
 
 async function move(request: Request, env: Env, media: Media) {
   const body = await request.json<{ albumId?: unknown }>().catch(() => null)
