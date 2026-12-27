@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
-import { api, messageOf, replaceRoute, type Album, type Media } from './api.ts'
+import { api, messageOf, type Album, type Media } from './api.ts'
 import { deleteItem, SHARE_LIMIT } from './batch.ts'
 import Dots from './Dots.tsx'
 import ErrorText from './ErrorText.tsx'
+import { replaceRoute } from './hooks/useRoute.ts'
 import { fetchFile, fileUrl, share, usesShareSheet } from './save.ts'
 import { hasView } from './view.ts'
 

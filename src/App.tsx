@@ -3,9 +3,10 @@ import { createAuthClient } from 'better-auth/client'
 import Account, { PasswordForm } from './Account.tsx'
 import ErrorText from './ErrorText.tsx'
 import Library from './Library.tsx'
-import { api, messageOf, useRoute, type Me } from './api.ts'
+import { api, messageOf, type Me } from './api.ts'
+import { useRoute } from './hooks/useRoute.ts'
+import { useUploads } from './hooks/useUploads.ts'
 import { stretch } from './password.ts'
-import { useUploads } from './useUploads.ts'
 import './App.css'
 
 const auth = createAuthClient()
