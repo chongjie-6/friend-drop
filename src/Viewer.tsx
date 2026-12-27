@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
-import { api, messageOf, type Album, type Media } from './api.ts'
+import { api, messageOf, replaceRoute, type Album, type Media } from './api.ts'
 import { SHARE_LIMIT } from './batch.ts'
 import Dots from './Dots.tsx'
 import { fetchFile, originalOf, share, usesShareSheet } from './save.ts'
@@ -130,7 +130,7 @@ export default function Viewer(props: Props) {
   function stepAside() {
     const neighbour = items[index + 1] ?? items[index - 1]
     if (!neighbour) return onClose()
-    history.replaceState(null, '', hrefOf(neighbour.id))
+    replaceRoute(hrefOf(neighbour.id))
     setCurrentId(neighbour.id)
   }
 
