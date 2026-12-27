@@ -74,7 +74,6 @@ export async function handleMedia(request: Request, url: URL, env: Env, ctx: Exe
   if (route === 'PUT parts') return uploadPart(request, env, media, Number(part))
   if (route === 'POST complete') return completeUpload(request, env, ctx, media)
   if (request.method === 'PUT' && isCopy(action)) return receiveCopy(request, env, media, action)
-  if (route === 'PATCH ') return move(request, env, media)
   if (route === 'DELETE ') return remove(env, media)
   return error('Not found', 404)
 }
@@ -230,14 +229,6 @@ async function makeCopy(env: Env, id: string, copy: Copy) {
 
 const isFull = async (env: Env) =>
   (await env.DB.prepare('select bytes >= ? as full from storage').bind(STORAGE_BYTES).first('full')) === 1
-
-async function move(request: Request, env: Env, media: Media) {
-  const body = await request.json<{ albumId?: unknown }>().catch(() => null)
-  const albumId = body?.albumId
-  if (!(await isAlbum(env, albumId))) return error('That album was deleted', 404)
-  await env.DB.prepare('update media set albumId = ? where id = ?').bind(albumId, media.id).run()
-  return Response.json({ id: media.id, albumId })
-}
 
 /** Null counts, since it means "not in an album". */
 const isAlbum = async (env: Env, id: unknown): Promise<boolean> =>

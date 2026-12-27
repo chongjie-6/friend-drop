@@ -16,7 +16,6 @@ type Props = {
   hrefOf: (id: string) => string
   canEdit: (thing: { ownerId: string }) => boolean
   onClose: () => void
-  onMoved: (id: string, albumId: string | null) => void
   onCover: (id: string, albumId: string) => void
   onDeleted: (id: string) => void
   onSaved: (items: Media[]) => void
@@ -24,7 +23,7 @@ type Props = {
 }
 
 export default function Viewer(props: Props) {
-  const { items, albums, startId, hrefOf, canEdit, onClose, onMoved, onCover, onDeleted, onSaved, onNearEnd } = props
+  const { items, albums, startId, hrefOf, canEdit, onClose, onCover, onDeleted, onSaved, onNearEnd } = props
   const dialog = useRef<HTMLDialogElement>(null)
   const strip = useRef<HTMLUListElement>(null)
   const menu = useRef<HTMLDivElement>(null)
@@ -134,16 +133,6 @@ export default function Viewer(props: Props) {
     setCurrentId(neighbour.id)
   }
 
-  async function move(albumId: string | null) {
-    try {
-      await api(`media/${item.id}`, 'PATCH', { albumId })
-      if (/album=[^&]/.test(hrefOf(''))) stepAside()
-      onMoved(item.id, albumId)
-    } catch (e) {
-      setError(messageOf(e))
-    }
-  }
-
   function onSave() {
     onSaved([item])
     menu.current?.hidePopover()
@@ -191,18 +180,7 @@ export default function Viewer(props: Props) {
               {isCover ? 'Album cover' : 'Set as cover'}
             </button>
           )}
-          {canEdit(item) && (
-            <>
-              <label>
-                Album
-                <select value={item.albumId ?? ''} onChange={(e) => move(e.target.value || null)}>
-                  <option value="">No album</option>
-                  {albums.map((album) => <option key={album.id} value={album.id}>{album.name}</option>)}
-                </select>
-              </label>
-              <button type="button" className="danger" onClick={remove}>Delete</button>
-            </>
-          )}
+          {canEdit(item) && <button type="button" className="danger" onClick={remove}>Delete</button>}
         </div>
       </div>
       <ul
