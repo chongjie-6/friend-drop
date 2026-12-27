@@ -1,11 +1,14 @@
-import { api, ApiError, messageOf } from './api.ts'
+import { api, ApiError, isHeic, messageOf } from './api.ts'
 
 const THUMB_PIXELS = 480
+const VIEW_PIXELS = 2560
 const TYPE_BY_EXTENSION: Record<string, string> = {
   mov: 'video/quicktime',
   mp4: 'video/mp4',
   m4v: 'video/mp4',
   '3gp': 'video/3gpp',
+  heic: 'image/heic',
+  heif: 'image/heif',
 }
 
 /** Some phones leave the type blank or use a synonym, so fall back to the file extension. */
@@ -57,8 +60,7 @@ async function uploadOne(file: File, onProgress: (bytes: number) => void) {
     api(`media/${id}`, 'DELETE').catch(() => {})
     throw error
   }
-  const thumb = await makeThumb(file, type).catch(() => null)
-  if (thumb) await retry(() => api(`media/${id}/thumb`, 'PUT', thumb)).catch(() => {})
+  await sendCopies(id, file, type).catch(() => {})
 }
 
 /** Rides out dropped signal with waits of 1, 2 and 4 seconds, but not refusals like a full library. */
@@ -74,7 +76,8 @@ async function retry<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-async function makeThumb(file: File, type: string): Promise<Blob | null> {
+/** Best effort: the Worker makes whatever this phone can't, except video thumbnails. */
+async function sendCopies(id: string, file: File, type: string) {
   const url = URL.createObjectURL(file)
   try {
     const source = type.startsWith('video/') ? await loadFrame(url) : await loadImage(url)
@@ -83,16 +86,29 @@ async function makeThumb(file: File, type: string): Promise<Blob | null> {
         ? [source.videoWidth, source.videoHeight]
         : [source.naturalWidth, source.naturalHeight]
     const side = Math.min(width, height)
-    const canvas = document.createElement('canvas')
-    canvas.width = canvas.height = Math.min(side, THUMB_PIXELS)
-    const context = canvas.getContext('2d')!
-    context.fillStyle = '#fff'
-    context.fillRect(0, 0, canvas.width, canvas.height)
-    context.drawImage(source, (width - side) / 2, (height - side) / 2, side, side, 0, 0, canvas.width, canvas.height)
-    return await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8))
+    const thumb = await toJpeg(source, (width - side) / 2, (height - side) / 2, side, side, THUMB_PIXELS)
+    await retry(() => api(`media/${id}/thumb`, 'PUT', thumb))
+    if (isHeic(type)) {
+      const view = await toJpeg(source, 0, 0, width, height, VIEW_PIXELS)
+      await retry(() => api(`media/${id}/view`, 'PUT', view))
+    }
   } finally {
     URL.revokeObjectURL(url)
   }
+}
+
+function toJpeg(source: CanvasImageSource, x: number, y: number, width: number, height: number, longest: number) {
+  const scale = Math.min(1, longest / Math.max(width, height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(width * scale)
+  canvas.height = Math.round(height * scale)
+  const context = canvas.getContext('2d')!
+  context.fillStyle = '#fff'
+  context.fillRect(0, 0, canvas.width, canvas.height)
+  context.drawImage(source, x, y, width, height, 0, 0, canvas.width, canvas.height)
+  return new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('Canvas is empty'))), 'image/jpeg', 0.8),
+  )
 }
 
 async function loadImage(url: string) {

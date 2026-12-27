@@ -12,6 +12,7 @@
   "secrets": {
     "required": ["BETTER_AUTH_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "ADMIN_EMAIL"],
   },
+  "images": { "binding": "IMAGES" },
   "d1_databases": [
     {
       "binding": "DB",

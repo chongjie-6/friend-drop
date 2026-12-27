@@ -21,6 +21,8 @@ export type Media = {
   ownerName: string
 }
 
+export const isHeic = (type: string) => type === 'image/heic' || type === 'image/heif'
+
 export type Page = { items: Media[]; next: string | null }
 
 export class ApiError extends Error {

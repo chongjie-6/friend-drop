@@ -101,6 +101,33 @@ test('only the uploader or the owner can delete, and deleting frees the space', 
   assert.equal((await app.env.BUCKET.list()).objects.length, 0)
 })
 
+test("photos get a JPEG copy even when the uploader's phone can't make one", async () => {
+  const before = await used()
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGP8z8DAwMDAxMDAwMDAAAANHQEDasKb6QAAAABJRU5ErkJggg==',
+    'base64',
+  )
+  const id = await upload(maya, png, 'dot.png', 'image/png')
+  const made = await tom.send(`media/${id}/thumb`)
+  assert.equal(made.headers.get('content-type'), 'image/jpeg')
+  const jpeg = await bytesOf(made)
+  assert.deepEqual([...jpeg.subarray(0, 2)], [0xff, 0xd8])
+  assert.equal(await used(), before + png.length + jpeg.length)
+  assert.ok((await bytesOf(await tom.send(`media/${id}/thumb`))).equals(jpeg), 'made once, then reused')
+
+  const view = () => maya.send(`media/${id}/view`, 'PUT', randomBytes(500), { 'content-type': 'image/jpeg' })
+  await view()
+  await view()
+  assert.equal(await used(), before + png.length + jpeg.length + 500, 'sending a copy twice counts once')
+
+  const video = await upload(maya, randomBytes(50))
+  assert.equal((await tom.send(`media/${video}/thumb`)).status, 404)
+  await maya.send(`media/${id}`, 'DELETE')
+  await maya.send(`media/${video}`, 'DELETE')
+  assert.equal(await used(), before)
+  assert.equal((await app.env.BUCKET.list()).objects.length, 0)
+})
+
 test('unfinished, wrong-sized and unsupported uploads never show up', async () => {
   assert.equal((await start(maya, 10, 'page.html', 'text/html')).status, 415)
   assert.equal((await start(maya, 10, 'logo.svg', 'image/svg+xml')).status, 415)

@@ -6,15 +6,25 @@ const TYPES = [
   'image/webp',
   'image/gif',
   'image/avif',
+  'image/heic',
+  'image/heif',
   'video/mp4',
   'video/quicktime',
   'video/webm',
   'video/3gpp',
 ]
 const PART_BYTES = 5 * 1024 * 1024
-const THUMB_BYTES = 1024 * 1024
 const PAGE = 60
 const WEEK = 7 * 24 * 60 * 60 * 1000
+
+/** JPEG copies kept beside each original: square thumbnails, and viewable versions of HEIC photos. */
+const COPIES = {
+  thumb: { maxBytes: 1024 * 1024, transform: { width: 480, height: 480, fit: 'cover' } },
+  view: { maxBytes: 10 * 1024 * 1024, transform: { width: 2560, height: 2560, fit: 'scale-down' } },
+} satisfies Record<string, { maxBytes: number; transform: ImageTransform }>
+const IMAGES_INPUT_BYTES = 20 * 1024 * 1024
+
+type Copy = keyof typeof COPIES
 
 /** Kept under R2's free 10 GB so a full library never becomes a bill. */
 export const STORAGE_BYTES = 9.5e9
@@ -30,7 +40,8 @@ type Media = {
 }
 
 const originalKey = (id: string) => `original/${id}`
-const thumbKey = (id: string) => `thumb/${id}`
+const copyKey = (id: string, copy: Copy) => `${copy}/${id}`
+const isCopy = (action: string): action is Copy => Object.hasOwn(COPIES, action)
 
 export async function handleMedia(request: Request, url: URL, env: Env, viewer: Viewer) {
   const [id, action, part] = url.pathname.split('/').slice(3)
@@ -42,14 +53,14 @@ export async function handleMedia(request: Request, url: URL, env: Env, viewer: 
     return error('Not found', 404)
   }
   if (route === 'GET original') return serve(request, url, env, originalKey(id))
-  if (route === 'GET thumb') return serve(request, url, env, thumbKey(id))
+  if (request.method === 'GET' && isCopy(action)) return serveCopy(request, url, env, id, action)
 
   const media = await env.DB.prepare('select * from media where id = ?').bind(id).first<Media>()
   if (!media || !(media.ownerId === viewer.id || viewer.isAdmin)) return error('Not found', 404)
 
   if (route === 'PUT parts') return uploadPart(request, env, media, Number(part))
   if (route === 'POST complete') return completeUpload(request, env, media)
-  if (route === 'PUT thumb') return saveThumb(request, env, media)
+  if (request.method === 'PUT' && isCopy(action)) return receiveCopy(request, env, media, action)
   if (route === 'DELETE ') return remove(env, media)
   return error('Not found', 404)
 }
@@ -124,13 +135,39 @@ async function completeUpload(request: Request, env: Env, media: Media) {
   return Response.json({ id: media.id })
 }
 
-async function saveThumb(request: Request, env: Env, media: Media) {
+async function receiveCopy(request: Request, env: Env, media: Media, copy: Copy) {
   const size = Number(request.headers.get('content-length'))
-  if (request.headers.get('content-type') !== 'image/jpeg') return error('Thumbnails must be JPEG', 415)
-  if (!request.body || !(size > 0 && size <= THUMB_BYTES)) return error('That thumbnail is too big', 413)
-  await env.BUCKET.put(thumbKey(media.id), request.body, { httpMetadata: { contentType: 'image/jpeg' } })
-  await env.DB.prepare('update media set extraBytes = ? where id = ?').bind(size, media.id).run()
+  if (request.headers.get('content-type') !== 'image/jpeg') return error('Copies must be JPEG', 415)
+  if (!(size > 0 && size <= COPIES[copy].maxBytes)) return error('That copy is too big', 413)
+  await saveCopy(env, media.id, copy, await request.arrayBuffer())
   return Response.json({ id: media.id })
+}
+
+async function saveCopy(env: Env, id: string, copy: Copy, jpeg: ArrayBuffer) {
+  const replaced = await env.BUCKET.head(copyKey(id, copy))
+  await env.BUCKET.put(copyKey(id, copy), jpeg, { httpMetadata: { contentType: 'image/jpeg' } })
+  await env.DB.prepare('update media set extraBytes = extraBytes + ? where id = ?')
+    .bind(jpeg.byteLength - (replaced?.size ?? 0), id)
+    .run()
+}
+
+/** Serves a copy, first having Cloudflare make it if the uploader's phone couldn't. */
+async function serveCopy(request: Request, url: URL, env: Env, id: string, copy: Copy) {
+  const saved = await serve(request, url, env, copyKey(id, copy))
+  if (saved.status !== 404) return saved
+
+  const original = await env.BUCKET.get(originalKey(id))
+  if (!original?.httpMetadata?.contentType?.startsWith('image/') || original.size > IMAGES_INPUT_BYTES) return saved
+  try {
+    const result = await env.IMAGES.input(original.body)
+      .transform(COPIES[copy].transform)
+      .output({ format: 'image/jpeg', quality: 80 })
+    await saveCopy(env, id, copy, await result.response().arrayBuffer())
+  } catch (e) {
+    console.error(`Couldn't make the ${copy} for ${id}`, e)
+    return saved
+  }
+  return serve(request, url, env, copyKey(id, copy))
 }
 
 async function remove(env: Env, media: Media) {
@@ -139,7 +176,7 @@ async function remove(env: Env, media: Media) {
       .abort()
       .catch(() => {})
   }
-  await env.BUCKET.delete([originalKey(media.id), thumbKey(media.id)])
+  await env.BUCKET.delete([originalKey(media.id), copyKey(media.id, 'thumb'), copyKey(media.id, 'view')])
   await env.DB.prepare('delete from media where id = ?').bind(media.id).run()
   return Response.json({ id: media.id })
 }

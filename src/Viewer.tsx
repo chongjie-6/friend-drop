@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { api, messageOf, type Media } from './api.ts'
+import { api, isHeic, messageOf, type Media } from './api.ts'
 
 const isApple =
   /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
@@ -97,7 +97,7 @@ export default function Viewer({ items, startId, canDelete, onClose, onDeleted, 
 
 function Slide({ item }: { item: Media }) {
   const [failed, setFailed] = useState(false)
-  const src = `/api/media/${item.id}/original`
+  const src = `/api/media/${item.id}/${isHeic(item.type) ? 'view' : 'original'}`
   if (failed) return <p>This phone can't show {item.name}. Save it to open it in another app.</p>
   if (item.type.startsWith('video/')) {
     return (
