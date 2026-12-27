@@ -283,6 +283,27 @@ test('unfinished, wrong-sized and unsupported uploads never show up', async () =
   assert.equal(await used(), 0)
 })
 
+test('an abandoned upload only holds its space until someone needs it', async () => {
+  const { limit } = await read<{ limit: number }>(await owner.send('storage'))
+  const { id } = await read<{ id: string }>(await start(maya, limit - 100))
+  const leaveFor = (hours: number) =>
+    app.env.DB.prepare('update media set createdAt = ? where id = ?').bind(Date.now() - hours * 3_600_000, id).run()
+  const startAndStop = async (size: number) => {
+    const res = await start(tom, size)
+    if (res.status === 201) await tom.send(`media/${(await read<{ id: string }>(res)).id}`, 'DELETE')
+    return res.status
+  }
+
+  await leaveFor(2)
+  assert.equal(await startAndStop(100), 201)
+  assert.equal((await maya.send(`media/${id}/parts/1`, 'PUT', randomBytes(5 * MB))).status, 200, 'it can carry on while there is room')
+  assert.equal(await startAndStop(101), 507, 'a chunk shows it is still going')
+
+  await leaveFor(2)
+  assert.equal(await startAndStop(101), 201)
+  assert.equal(await used(), 0)
+})
+
 test('uploads stop before storage starts to cost money', async () => {
   const { limit } = await read<{ limit: number }>(await owner.send('storage'))
   const claimed = await read<{ id: string }>(await start(maya, limit - 100))

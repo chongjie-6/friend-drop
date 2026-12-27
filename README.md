@@ -49,7 +49,7 @@ Then open the site, sign in with your `ADMIN_EMAIL` account, and send friends th
 
 ## Limits
 
-- Uploads stop at 9.5 GB in total, just under R2's free 10 GB. To go higher, raise `STORAGE_BYTES` in `worker/media.ts`; Cloudflare bills storage past 10 GB.
+- Uploads stop at 9.5 GB in total, just under R2's free 10 GB. To go higher, raise `STORAGE_BYTES` in `worker/media.ts`; Cloudflare bills storage past 10 GB. An unfinished upload counts too, until it's been idle for an hour and someone else needs the room.
 - If an upload loses its connection, **Try again** carries on from where it stopped, as long as the site stays open. If the phone closes it, pick the same files again: anything you'd already added is skipped.
 - Videos are stored and played as they were filmed. If a phone can't play a friend's video in the browser, saving it still works.
 - Phones make the thumbnails for videos. When one can't, Cloudflare does it instead, but only for videos under 100 MB. That's free while it's in beta, and may later share the 5,000 below.
