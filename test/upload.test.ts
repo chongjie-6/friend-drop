@@ -104,11 +104,11 @@ test('a refused chunk stops the rest of its file before the file is thrown away'
   let sendingWhenDeleted: number | undefined
   trouble = (request) => {
     if (request === 'DELETE a.mov') sendingWhenDeleted = sending
-    return request === 'PUT a.mov parts 1' ? Response.json({ error: 'Gone' }, { status: 404 }) : undefined
+    return request === 'PUT a.mov parts 1' ? Response.json({ error: 'Bad chunk' }, { status: 400 }) : undefined
   }
   const { refused } = await uploadAll(queueUp([file('a.mov', '0123456789'.repeat(4))], null, []), nothing)
   await new Promise((resolve) => setTimeout(resolve, 0))
-  assert.deepEqual(refused, ['a.mov: Gone'])
+  assert.deepEqual(refused, ['a.mov: Bad chunk'])
   assert.deepEqual(requests.slice(1), [
     'PUT a.mov parts 1',
     'PUT a.mov parts 2',
@@ -117,6 +117,40 @@ test('a refused chunk stops the rest of its file before the file is thrown away'
     'DELETE a.mov',
   ])
   assert.equal(sendingWhenDeleted, 0)
+})
+
+test('being signed out partway keeps what was sent, ready to carry on', async () => {
+  trouble = (request) =>
+    request === 'PUT a.mov parts 3' ? Response.json({ error: 'Sign in first' }, { status: 401 }) : undefined
+  const { unsent, refused } = await uploadAll(queueUp([file('a.mov', '0123456789')], null, []), nothing)
+  assert.deepEqual(refused, [])
+  assert.equal(requests.filter((request) => request === 'PUT a.mov parts 3').length, 1, "retrying won't sign anyone in")
+
+  trouble = () => undefined
+  requests = []
+  assert.deepEqual((await uploadAll(unsent, nothing)).unsent, [])
+  assert.deepEqual(requests.slice(0, 2), ['PUT a.mov parts 3', 'POST a.mov complete'])
+})
+
+test('an upload the site has lost starts again from the beginning', async () => {
+  for (const [request, status] of [['PUT a.mov parts 2', 404], ['POST a.mov complete', 409]] as const) {
+    trouble = (sent) => (sent === request ? Response.json({ error: 'Lost' }, { status }) : undefined)
+    const { unsent, refused } = await uploadAll(queueUp([file('a.mov', '0123456789')], null, []), nothing)
+    assert.deepEqual(refused, [], request)
+    assert.equal(unsent[0].sent, 0)
+
+    trouble = () => undefined
+    requests = []
+    assert.deepEqual((await uploadAll(unsent, nothing)).unsent, [])
+    assert.deepEqual(requests, ['POST', ...[1, 2, 3].map((part) => `PUT a.mov parts ${part}`), 'POST a.mov complete'])
+  }
+})
+
+test('an album deleted before its photo was sent is refused, not tried forever', async () => {
+  trouble = (request) => (request === 'POST' ? Response.json({ error: 'That album was deleted' }, { status: 404 }) : undefined)
+  const { unsent, refused } = await uploadAll(queueUp([file('a.jpg', 'x')], 'beach', []), nothing)
+  assert.deepEqual(refused, ['a.jpg: That album was deleted'])
+  assert.deepEqual(unsent, [])
 })
 
 test("a file the site won't take doesn't hold up the others", async () => {

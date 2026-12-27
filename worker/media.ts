@@ -170,8 +170,10 @@ async function startUpload(request: Request, env: Env, viewer: Viewer) {
   return Response.json({ id, partBytes: PART_BYTES }, { status: 201 })
 }
 
+const partsIn = (media: Media) => Math.ceil(media.size / PART_BYTES)
+
 async function uploadPart(request: Request, env: Env, media: Media, part: number) {
-  const count = Math.ceil(media.size / PART_BYTES)
+  const count = partsIn(media)
   if (!media.uploadId || !Number.isInteger(part) || part < 1 || part > count) return error('Not found', 404)
   const expected = part < count ? PART_BYTES : media.size - PART_BYTES * (count - 1)
   if (!request.body || Number(request.headers.get('content-length')) !== expected) {
@@ -188,12 +190,17 @@ async function completeUpload(request: Request, env: Env, ctx: ExecutionContext,
   if (!media.uploadId) return Response.json({ id: media.id })
   const parts = await readBody<R2UploadedPart[]>(request)
   if (!Array.isArray(parts)) return error('Send the list of parts', 400)
+  if (parts.length !== partsIn(media)) return error("The upload didn't finish. Try again.", 409)
 
-  // If an earlier try finished but its reply got lost, the file is already there.
   const object = await env.BUCKET.resumeMultipartUpload(originalKey(media.id), media.uploadId)
     .complete(parts)
-    .catch(() => env.BUCKET.head(originalKey(media.id)))
-  if (object?.size !== media.size) return error("The upload didn't finish. Try again.", 409)
+    .catch(async (e) => {
+      // If an earlier try finished but its reply got lost, the file is already there.
+      const finished = await env.BUCKET.head(originalKey(media.id))
+      if (finished) return finished
+      throw e
+    })
+  if (object.size !== media.size) return error("The upload didn't finish. Try again.", 409)
 
   await env.DB.prepare('update media set uploadId = null where id = ?').bind(media.id).run()
   if (hasView(media) && !sendsView(media)) ctx.waitUntil(makeCopy(env, media.id, 'view'))

@@ -178,6 +178,25 @@ test("a photo isn't reported as deleted when storage is having trouble", async (
   await assert.rejects(ask({ range: 'bytes=0-1' }), /10001/)
 })
 
+test('storage having trouble at the last step is worth trying again, not a lost upload', async () => {
+  const { id } = await read<{ id: string }>(await start(maya, 10))
+  const part = await (await maya.send(`media/${id}/parts/1`, 'PUT', randomBytes(10))).json()
+  const down = () => Promise.reject(new Error('We encountered an internal error. (10001)'))
+  const BUCKET = { resumeMultipartUpload: () => ({ complete: down }), head: async () => null }
+  const url = new URL(`https://example.com/api/media/${id}/complete`)
+  const finish = () =>
+    handleMedia(
+      new Request(url, { method: 'POST', body: JSON.stringify([part]) }),
+      url,
+      { DB: app.env.DB, BUCKET } as unknown as Env,
+      {} as ExecutionContext,
+      { id: maya.id, isAdmin: false },
+    )
+  await assert.rejects(finish(), /10001/)
+  assert.equal((await maya.send(`media/${id}/complete`, 'POST', [part])).status, 200)
+  await maya.send(`media/${id}`, 'DELETE')
+})
+
 test("photos get a JPEG copy even when the uploader's phone can't make one", async () => {
   const before = await used()
   const id = await upload(maya, PNG, 'dot.png', 'image/png')
