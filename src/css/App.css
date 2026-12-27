@@ -678,6 +678,11 @@ main:has(.grid, .albums) {
   object-fit: contain;
 }
 
+.strip li div {
+  display: grid;
+  justify-items: center;
+}
+
 .strip li p {
   max-width: 32ch;
   padding: 16px;
