@@ -150,7 +150,7 @@ async function startUpload(request: Request, env: Env, viewer: Viewer) {
   // Unfinished uploads hold space for nothing once R2 drops them after a week, or their owner starts over.
   const [{ results: abandoned }, { meta }] = await env.DB.batch<Media>([
     env.DB.prepare(
-      `delete from media where uploadId is not null
+      `delete from media indexed by media_unfinished_idx where uploadId is not null
          and (createdAt < ? or (ownerId = ? and name = ? and size = ? and albumId is ?)) returning id, uploadId`,
     ).bind(now - WEEK, viewer.id, name, size, albumId),
     env.DB.prepare(
