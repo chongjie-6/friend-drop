@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { discard, queueUp, uploadAll, type Upload } from '../api/upload.ts'
+import { useWakeLock } from './useWakeLock.ts'
 
 const NOTHING = { unsent: [] as Upload[], refused: [] as string[], duplicates: 0 }
 
@@ -10,6 +11,7 @@ export function useUploads() {
   const [progress, setProgress] = useState<{ files: number; percent: number }>()
   const [result, setResult] = useState(NOTHING)
   const running = useRef<AbortController>(null)
+  useWakeLock(!!progress)
 
   async function run(uploads: Upload[]) {
     if (!uploads.length) return
