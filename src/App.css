@@ -77,6 +77,17 @@ header a {
   text-decoration: none;
 }
 
+header > button:not(.icon) {
+  padding: 0;
+  background: none;
+  font-weight: 600;
+  color: inherit;
+}
+
+header > h1:first-child {
+  margin-right: auto;
+}
+
 .badge {
   min-width: 22px;
   padding: 0 6px;
@@ -368,6 +379,59 @@ main:has(.grid) {
   object-fit: cover;
 }
 
+/* While selecting, a checkbox covers each tile */
+.grid input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  appearance: none;
+  cursor: pointer;
+}
+
+.grid input:checked {
+  background: #0006;
+}
+
+.grid input::before {
+  content: '';
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #0006;
+  box-shadow: 0 0 3px #000;
+}
+
+.grid input:checked::before {
+  border-color: var(--on-lab);
+  background: var(--lab);
+}
+
+.grid input:checked::after {
+  content: '';
+  position: absolute;
+  top: 13px;
+  right: 17px;
+  width: 8px;
+  height: 13px;
+  border: solid var(--on-lab);
+  border-width: 0 3px 3px 0;
+  rotate: 45deg;
+}
+
+.grid input:focus-visible {
+  outline: 4px solid var(--lab);
+  outline-offset: -4px;
+}
+
 .grid .video::after {
   content: '';
   position: absolute;
@@ -386,12 +450,13 @@ main:has(.grid) {
   margin: 16px auto;
 }
 
-/* The button fills like a tank while files upload */
+/* The button fills like a tank while files upload or save */
 .add {
   position: fixed;
   inset: auto 16px calc(16px + env(safe-area-inset-bottom));
   display: grid;
   place-items: center;
+  width: calc(100% - 32px);
   height: 58px;
   max-width: 420px;
   margin: 0 auto;
@@ -408,7 +473,7 @@ main:has(.grid) {
   cursor: progress;
 }
 
-.add:focus-within {
+.add:has(:focus-visible) {
   outline: 3px solid var(--ink);
   outline-offset: 2px;
 }
@@ -549,6 +614,7 @@ main:has(.grid) {
 .actions > *,
 .albums li,
 .grid li,
+.grid input,
 .page > section,
 .page li,
 .page [role='status'],

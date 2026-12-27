@@ -1,9 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, isHeic, messageOf, type Album, type Media } from './api.ts'
-
-const isApple =
-  /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
-const SHARE_LIMIT = 200 * 1024 * 1024
+import { SHARE_LIMIT } from './batch.ts'
+import { fetchFile, originalOf, usesShareSheet } from './save.ts'
 
 type Props = {
   items: Media[]
@@ -131,13 +129,11 @@ function Slide({ item }: { item: Media }) {
   return <img src={src} alt={`Photo from ${item.ownerName}`} onError={() => setFailed(true)} />
 }
 
-/** iPhones only add files to Photos through the share sheet; everything else can simply download. */
 function Save({ item, onError }: { item: Media; onError: (message: string) => void }) {
   const [state, setState] = useState<'idle' | 'loading' | File>('idle')
-  const original = `/api/media/${item.id}/original`
 
-  if (!isApple || item.size > SHARE_LIMIT) {
-    return <a className="button" href={`${original}?download`} download={item.name}>Save</a>
+  if (!usesShareSheet || item.size > SHARE_LIMIT) {
+    return <a className="button" href={`${originalOf(item)}?download`} download={item.name}>Save</a>
   }
 
   async function save() {
@@ -145,9 +141,8 @@ function Save({ item, onError }: { item: Media; onError: (message: string) => vo
     try {
       if (!file) {
         setState('loading')
-        const res = await fetch(original)
-        if (!res.ok) throw new Error()
-        file = new File([await res.blob()], item.name, { type: item.type })
+        file = (await fetchFile(item)) ?? undefined
+        if (!file) throw new Error('Deleted')
       }
       await navigator.share({ files: [file] })
       setState('idle')
