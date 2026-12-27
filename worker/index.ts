@@ -4,6 +4,8 @@ import { error } from './http.ts'
 import { handleMedia, STORAGE_BYTES } from './media.ts'
 import { hash, isStretched, verify } from './password.ts'
 
+const DAY = 24 * 60 * 60 * 1000
+
 const createAuth = (env: Env, origin: string) =>
   betterAuth({
     database: env.DB,
@@ -24,11 +26,10 @@ const createAuth = (env: Env, origin: string) =>
       database: { validateSchema: false },
       ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] },
     },
+    session: { expiresIn: (180 * DAY) / 1000 },
     emailAndPassword: { enabled: true, disableSignUp: true, password: { hash, verify } },
     rateLimit: { enabled: true, storage: 'database', customRules: { '/sign-in/email': { window: 60, max: 5 } } },
   })
-
-const DAY = 24 * 60 * 60 * 1000
 
 let cached: { origin: string; auth: ReturnType<typeof createAuth> } | undefined
 
