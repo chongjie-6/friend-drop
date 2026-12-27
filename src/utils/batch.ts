@@ -1,4 +1,4 @@
-import { api, ApiError } from '../api.ts'
+import { api, ApiError } from '../api/api.ts'
 
 export const SHARE_LIMIT = 200 * 1024 * 1024
 const SHARE_FILES = 100

@@ -1,5 +1,5 @@
 import { api, ApiError, messageOf } from './api.ts'
-import { sendsView, THUMB_PIXELS, VIEW_PIXELS } from './utils/view.ts'
+import { sendsView, THUMB_PIXELS, VIEW_PIXELS } from '../utils/view.ts'
 
 const TYPE_BY_EXTENSION: Record<string, string> = {
   mov: 'video/quicktime',

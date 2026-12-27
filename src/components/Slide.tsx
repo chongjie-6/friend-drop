@@ -1,0 +1,25 @@
+import { useState } from 'react'
+import type { Media } from '../api/api.ts'
+import { fileUrl } from '../utils/save.ts'
+import { hasView } from '../utils/view.ts'
+
+export default function Slide({ item }: { item: Media }) {
+  const [failures, setFailures] = useState(0)
+  const version = [...(hasView(item) ? ['view'] : []), 'original'][failures]
+  const onError = () => setFailures(failures + 1)
+  if (!version) return <p>This phone can't show {item.name}. Save it to open it in another app.</p>
+  const src = fileUrl(item.id, version)
+  if (item.type.startsWith('video/')) {
+    return (
+      <video
+        src={src}
+        poster={fileUrl(item.id, 'thumb')}
+        controls
+        playsInline
+        preload="metadata"
+        onError={onError}
+      />
+    )
+  }
+  return <img src={src} alt={`Photo from ${item.ownerName}`} onError={onError} />
+}
