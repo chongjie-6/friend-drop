@@ -37,9 +37,9 @@ export default function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void>
   async function signIn() {
     setPending(true)
     const { error } = await signInWithGoogle()
-    if (!error) return
+    // Google may never load, as in China, so leave the buttons working while the browser tries.
     setPending(false)
-    setError("Can't reach Google sign-in. Try again.")
+    if (error) setError("Can't reach Google sign-in. Try again.")
   }
 
   return (
@@ -68,6 +68,8 @@ export default function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void>
         type="button"
         className="quiet"
         onClick={() => {
+          // Otherwise a Google page that's still loading could replace this one while they type. Safari ignores it.
+          window.stop()
           setWithPassword(!withPassword)
           setError('')
         }}
