@@ -18,6 +18,8 @@ const createAuth = (env: Env, origin: string) =>
     user: {
       additionalFields: { approved: { type: 'boolean', input: false, defaultValue: false } },
     },
+    // Migrations run before every deploy, so inspecting the database on each cold start is wasted CPU.
+    advanced: { database: { validateSchema: false } },
   })
 
 let cached: { origin: string; auth: ReturnType<typeof createAuth> } | undefined
