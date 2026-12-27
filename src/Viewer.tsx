@@ -81,15 +81,7 @@ export default function Viewer(props: Props) {
   }
 
   return (
-    <dialog
-      ref={dialog}
-      className="viewer"
-      aria-label="Photo viewer"
-      onCancel={(e) => {
-        e.preventDefault()
-        onClose()
-      }}
-    >
+    <dialog ref={dialog} className="viewer" aria-label="Photo viewer" onClose={onClose}>
       <div className="bar">
         <button type="button" onClick={onClose}>Close</button>
         <p>
