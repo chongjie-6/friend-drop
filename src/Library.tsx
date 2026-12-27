@@ -108,9 +108,11 @@ export default function Library({ me, albumId, openId, onSessionChange }: Props)
             </button>
             <div className="menu" id="album-menu" popover="auto">
               <button type="button" popoverTarget="album-menu" onClick={() => rename(album)}>Rename album</button>
-              <button type="button" popoverTarget="album-menu" className="danger" onClick={() => removeAlbum(album)}>
-                Delete album
-              </button>
+              {me.isAdmin && (
+                <button type="button" popoverTarget="album-menu" className="danger" onClick={() => removeAlbum(album)}>
+                  Delete album
+                </button>
+              )}
             </div>
           </>
         )}
@@ -157,6 +159,7 @@ export default function Library({ me, albumId, openId, onSessionChange }: Props)
           startId={openId}
           hrefOf={hrefOf}
           canEdit={canEdit}
+          canDelete={me.isAdmin}
           onClose={() => (openedHere.current ? history.back() : location.replace(`#${new URLSearchParams(inAlbum)}`))}
           onMoved={(id, to) =>
             setPage(
