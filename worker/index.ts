@@ -113,6 +113,38 @@ async function setApproved(request: Request, env: Env, id: string) {
   return meta.changes ? Response.json({ approved: body.approved }) : error('Not found', 404)
 }
 
+type Session = ReturnType<typeof createAuth>['$Infer']['Session']
+
+async function respond(request: Request, url: URL, env: Env, ctx: ExecutionContext, session: Session | null) {
+  const path = url.pathname
+  if (path === '/api/me' && !session) return Response.json(null)
+  if (!session) return error('Sign in first', 401)
+
+  const { user } = session
+  const isAdmin = user.emailVerified && user.email.toLowerCase() === env.ADMIN_EMAIL.toLowerCase()
+  const approved = isAdmin || Boolean(user.approved)
+  const me = { id: user.id, name: user.name, email: user.email, isAdmin, approved }
+  if (path === '/api/me') return getMe(env, me, session.session)
+
+  if (!approved) return error('Waiting for approval', 403)
+  switch (`${request.method} ${path}`) {
+    case 'POST /api/password':
+      return setPassword(request, env, session.session)
+    case 'GET /api/storage':
+      return getStorage(env)
+  }
+  switch (path.match(/^\/api\/([^/]+)/)?.[1]) {
+    case 'people':
+      return isAdmin ? handlePeople(request, path, env) : error('Not found', 404)
+    case 'albums':
+      return handleAlbums(request, url, env, me)
+    case 'media':
+      return handleMedia(request, url, env, ctx, me)
+    default:
+      return error('Not found', 404)
+  }
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url)
@@ -126,32 +158,10 @@ export default {
     const auth = getAuth(env, url.origin)
     if (path.startsWith('/api/auth/')) return auth.handler(request)
 
-    const session = await auth.api.getSession({ headers: request.headers })
-    if (path === '/api/me' && !session) return Response.json(null)
-    if (!session) return error('Sign in first', 401)
-
-    const { user } = session
-    const isAdmin = user.emailVerified && user.email.toLowerCase() === env.ADMIN_EMAIL.toLowerCase()
-    const approved = isAdmin || Boolean(user.approved)
-    const me = { id: user.id, name: user.name, email: user.email, isAdmin, approved }
-    if (path === '/api/me') return getMe(env, me, session.session)
-
-    if (!approved) return error('Waiting for approval', 403)
-    switch (`${request.method} ${path}`) {
-      case 'POST /api/password':
-        return setPassword(request, env, session.session)
-      case 'GET /api/storage':
-        return getStorage(env)
-    }
-    switch (path.match(/^\/api\/([^/]+)/)?.[1]) {
-      case 'people':
-        return isAdmin ? handlePeople(request, path, env) : error('Not found', 404)
-      case 'albums':
-        return handleAlbums(request, url, env, me)
-      case 'media':
-        return handleMedia(request, url, env, ctx, me)
-      default:
-        return error('Not found', 404)
-    }
+    const { response: session, headers } = await auth.api.getSession({ headers: request.headers, returnHeaders: true })
+    const response = await respond(request, url, env, ctx, session)
+    // Once a day this renews the sign-in, but only if the browser gets the new cookie.
+    for (const cookie of headers.getSetCookie()) response.headers.append('set-cookie', cookie)
+    return response
   },
 } satisfies ExportedHandler<Env>

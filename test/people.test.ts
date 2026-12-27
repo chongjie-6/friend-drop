@@ -89,3 +89,16 @@ test('password sign-up is gone and Google sign-in points at Google', async () =>
   assert.equal(target.hostname, 'accounts.google.com')
   assert.equal(target.searchParams.get('redirect_uri'), `${url.origin}/api/auth/callback/google`)
 })
+
+test('using the site keeps people signed in, on any request', async () => {
+  const maya = await app.signIn('regular@example.com', { approved: true })
+  const [name, value] = maya.cookie.split('=')
+  for (const path of ['me', 'albums']) {
+    const inTenDays = new Date(Date.now() + 10 * 86_400_000).toISOString()
+    await app.env.DB.prepare('update session set expiresAt = ? where userId = ?').bind(inTenDays, maya.id).run()
+    const cookie = (await maya.send(path)).headers.get('set-cookie') ?? ''
+    assert.ok(cookie.startsWith(`${name}=${value};`), path)
+    assert.match(cookie, new RegExp(`Max-Age=${180 * 86_400}`))
+  }
+  assert.equal((await maya.send('albums')).headers.get('set-cookie'), null, 'once a day is enough')
+})
