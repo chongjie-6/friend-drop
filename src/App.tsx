@@ -37,7 +37,8 @@ export default function App() {
 
   async function signOut() {
     uploads.dismiss()
-    await auth.signOut()
+    const { error } = await auth.signOut().catch((error) => ({ error }))
+    if (error) return alert("Couldn't sign out, so you're still signed in. Check your connection and try again.")
     location.hash = ''
     setMe(null)
   }
