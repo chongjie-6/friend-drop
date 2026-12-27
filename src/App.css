@@ -622,7 +622,8 @@ main:has(.grid, .albums) {
   flex: 1;
   display: flex;
   min-height: 0;
-  overflow-x: auto;
+  overflow: auto hidden;
+  touch-action: pan-x;
   scroll-snap-type: x mandatory;
   scrollbar-width: none;
   overscroll-behavior: contain;

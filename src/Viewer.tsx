@@ -1,8 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { api, messageOf, type Album, type Media } from './api.ts'
 import { SHARE_LIMIT } from './batch.ts'
 import { fetchFile, originalOf, share, usesShareSheet } from './save.ts'
 import { hasView } from './view.ts'
+
+/** How far a finger has to travel, in pixels, before it counts as a drag and then as a swipe. */
+const DRAG = 8
+const SWIPE = 50
 
 type Props = {
   items: Media[]
@@ -21,6 +25,8 @@ export default function Viewer(props: Props) {
   const { items, albums, startId, hrefOf, canEdit, onClose, onMoved, onDeleted, onSaved, onNearEnd } = props
   const dialog = useRef<HTMLDialogElement>(null)
   const strip = useRef<HTMLUListElement>(null)
+  const press = useRef<{ x: number; y: number; dragging?: boolean }>(null)
+  const land = useRef<() => void>(null)
   const [currentId, setCurrentId] = useState(startId)
   const [error, setError] = useState('')
   const index = Math.max(0, items.findIndex((item) => item.id === currentId))
@@ -49,6 +55,70 @@ export default function Viewer(props: Props) {
     strip.current!.querySelectorAll('video').forEach((video) => video.pause())
     setCurrentId(next.id)
     setError('')
+  }
+
+  /** Moves the open item by `y`, neighbours above and below. Moving the list items would shift Chrome's snap points. */
+  function shift(y: number, duration = 0) {
+    const { children, clientWidth, clientHeight } = strip.current!
+    return [0, -1, 1].map((step) =>
+      children[index + step]?.firstElementChild?.animate(
+        { translate: `${-step * clientWidth}px ${y + step * clientHeight}px` },
+        { duration, easing: 'ease-out', fill: 'forwards' },
+      ),
+    )
+  }
+
+  function unshift() {
+    strip.current?.getAnimations({ subtree: true }).forEach((move) => move.cancel())
+  }
+
+  function onPointerDown(e: PointerEvent) {
+    if (e.pointerType === 'mouse' || !e.isPrimary) return
+    land.current?.()
+    press.current = { x: e.clientX, y: e.clientY }
+  }
+
+  function onPointerMove(e: PointerEvent) {
+    const from = press.current
+    if (!from || !e.isPrimary) return
+    const x = e.clientX - from.x
+    const y = e.clientY - from.y
+    if (!from.dragging) {
+      if (Math.hypot(x, y) < DRAG) return
+      if (Math.abs(x) > Math.abs(y)) {
+        press.current = null
+        return
+      }
+      from.dragging = true
+    }
+    shift(y)
+  }
+
+  function onPointerUp(e: PointerEvent) {
+    const from = press.current
+    if (!from || !e.isPrimary) return
+    press.current = null
+    if (!from.dragging) return
+    const { children, clientHeight } = strip.current!
+    const y = e.clientY - from.y
+    const step = Math.abs(y) < SWIPE || !items[index - Math.sign(y)] ? 0 : -Math.sign(y)
+    const target = children[index + step] as HTMLElement
+    land.current = () => {
+      land.current = null
+      if (!strip.current) return
+      unshift()
+      strip.current.scrollLeft = target.offsetLeft
+      onScroll()
+    }
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    shift(-step * clientHeight, still ? 0 : 200)[0]!.onfinish = () => land.current?.()
+  }
+
+  /** The browser took over, for example to scroll sideways. */
+  function onPointerCancel(e: PointerEvent) {
+    if (!e.isPrimary) return
+    press.current = null
+    unshift()
   }
 
   /** Shows the next item, for when the open one is about to leave this list. */
@@ -91,7 +161,17 @@ export default function Viewer(props: Props) {
           </time>
         </p>
       </div>
-      <ul className="strip" ref={strip} tabIndex={0} aria-label="Swipe to see more" onScroll={onScroll}>
+      <ul
+        className="strip"
+        ref={strip}
+        tabIndex={0}
+        aria-label="Swipe to see more"
+        onScroll={onScroll}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerCancel}
+      >
         {items.map((item, i) => (
           <li key={item.id}>{Math.abs(i - index) <= 1 && <Slide item={item} />}</li>
         ))}
