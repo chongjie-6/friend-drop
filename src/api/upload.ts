@@ -29,11 +29,19 @@ export type Upload = {
 
 const keyOf = (file: File, albumId: string | null) => `${albumId} ${file.size} ${file.name}`
 
+const renamed = (file: File, copy: number) =>
+  new File([file], file.name.replace(/(\.[^.]*)?$/, ` (${copy})$1`), { type: file.type })
+
 /** Lines up picked files with any still unsent. Picking an unsent one again carries on with it. */
 export function queueUp(files: File[], albumId: string | null, unsent: Upload[]) {
   const uploads = new Map(unsent.map((upload) => [keyOf(upload.file, upload.albumId), upload]))
-  for (const file of files) {
+  const picked = new Set<string>()
+  for (const original of files) {
+    // The site tells files apart by name and size, so a different photo that matches on both needs a new name.
+    let file = original
+    for (let copy = 2; picked.has(keyOf(file, albumId)); copy++) file = renamed(original, copy)
     const key = keyOf(file, albumId)
+    picked.add(key)
     uploads.set(key, { albumId, partBytes: 0, parts: [], sent: 0, ...uploads.get(key), file })
   }
   return [...uploads.values()]
