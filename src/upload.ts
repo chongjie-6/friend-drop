@@ -113,7 +113,7 @@ async function retry<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Best effort: the Worker makes whatever this phone can't, except video thumbnails. */
+/** Best effort: the Worker makes whatever this phone can't, except thumbnails of videos over 100 MB. */
 async function sendCopies(id: string, file: File, type: string) {
   const url = URL.createObjectURL(file)
   try {

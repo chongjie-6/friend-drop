@@ -16,6 +16,8 @@ const TYPES = [
   'video/3gpp',
 ]
 const PART_BYTES = 5 * 1024 * 1024
+/** Cloudflare can't take a still from anything bigger. */
+const MAX_VIDEO_BYTES = 100e6
 const PAGE = 60
 const WEEK = 7 * 24 * 60 * 60 * 1000
 
@@ -207,14 +209,18 @@ async function serveCopy(request: Request, url: URL, env: Env, id: string, copy:
 async function makeCopy(env: Env, id: string, copy: Copy) {
   const original = await env.BUCKET.get(originalKey(id))
   const type = original?.httpMetadata?.contentType ?? ''
-  if (!original || !type.startsWith('image/') || original.size > CONVERTIBLE) return false
+  const isVideo = type.startsWith('video/')
+  if (!original || original.size > (isVideo ? MAX_VIDEO_BYTES : CONVERTIBLE)) return false
+  if (isVideo && copy === 'view') return false
   // Only HEIC photos need a view copy to be seen at all, so the rest go without once storage is full.
   if (copy === 'view' && !isHeic(type) && (await isFull(env))) return false
   try {
-    const result = await env.IMAGES.input(original.body)
-      .transform(COPIES[copy].transform)
-      .output({ format: COPIES[copy].format, quality: 80 })
-    await saveCopy(env, id, copy, await result.response().arrayBuffer(), COPIES[copy].format)
+    const { transform, format } = COPIES[copy]
+    const result = isVideo
+      ? env.MEDIA.input(original.body).transform(transform).output({ mode: 'frame', time: '0s', format: 'jpg' })
+      : await env.IMAGES.input(original.body).transform(transform).output({ format, quality: 80 })
+    const response = await result.response()
+    await saveCopy(env, id, copy, await response.arrayBuffer(), format)
     return true
   } catch (e) {
     console.error(`Couldn't make the ${copy} for ${id}`, e)

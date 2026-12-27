@@ -160,6 +160,28 @@ test("photos get a JPEG copy even when the uploader's phone can't make one", asy
   assert.equal((await app.env.BUCKET.list()).objects.length, 0)
 })
 
+test("videos get a thumbnail even when the uploader's phone can't make one", async () => {
+  const before = await used()
+  const id = await upload(maya, Buffer.from('film of a wave'), 'wave.mov')
+  const made = await tom.send(`media/${id}/thumb`)
+  assert.equal(made.status, 200)
+  assert.equal(made.headers.get('content-type'), 'image/jpeg')
+  const still = await bytesOf(made)
+  assert.deepEqual(JSON.parse(still.toString()), {
+    film: 'film of a wave',
+    width: 480,
+    height: 480,
+    fit: 'cover',
+    mode: 'frame',
+    time: '0s',
+    format: 'jpg',
+  })
+  assert.equal(await used(), before + 14 + still.length)
+  assert.equal((await tom.send(`media/${id}/view`)).status, 404, 'videos only play as they were filmed')
+  await owner.send(`media/${id}`, 'DELETE')
+  assert.equal(await used(), before)
+})
+
 test('lighter copies of older photos stop once storage is full', async () => {
   const id = await upload(maya, PNG, 'pixel.png', 'image/png')
   const { limit } = await read<{ limit: number }>(await owner.send('storage'))

@@ -16,6 +16,7 @@
     "required": ["BETTER_AUTH_SECRET", "GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "ADMIN_EMAIL"],
   },
   "images": { "binding": "IMAGES" },
+  "media": { "binding": "MEDIA" },
   "d1_databases": [
     {
       "binding": "DB",

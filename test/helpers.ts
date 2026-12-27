@@ -17,8 +17,17 @@ export const read = async <T>(res: { json(): Promise<unknown> }) => (await res.j
 /** Starts the real Worker on local storage, with every migration applied. */
 export async function startApp() {
   const { rawConfig } = experimental_readRawConfig({ config: './wrangler.jsonc' })
-  const config = { ...rawConfig, name: 'friend-drop', assets: undefined, secrets: undefined, vars: secrets }
-  const server = createTestHarness({ workers: [{ config }] })
+  const config = {
+    ...rawConfig,
+    name: 'friend-drop',
+    assets: undefined,
+    secrets: undefined,
+    vars: secrets,
+    media: undefined,
+    services: [{ binding: 'MEDIA', service: 'fake-media' }],
+  }
+  const fakeMedia = { name: 'fake-media', main: 'test/fake-media.ts', compatibility_date: rawConfig.compatibility_date }
+  const server = createTestHarness({ workers: [{ config }, { config: fakeMedia }] })
   await server.listen()
   const env = await server.getWorker<Env>().getEnv()
   for (const file of readdirSync('migrations').sort()) {
