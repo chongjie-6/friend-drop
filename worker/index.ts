@@ -84,10 +84,15 @@ async function getStorage(env: Env) {
 }
 
 async function handlePeople(request: Request, path: string, env: Env) {
-  if (path === '/api/people' && request.method === 'GET') return listPeople(env)
   const id = path.match(/^\/api\/people\/([\w-]+)$/)?.[1]
-  if (id && request.method === 'PATCH') return setApproved(request, env, id)
-  return error('Not found', 404)
+  switch (request.method) {
+    case 'GET':
+      return path === '/api/people' ? listPeople(env) : error('Not found', 404)
+    case 'PATCH':
+      return id ? setApproved(request, env, id) : error('Not found', 404)
+    default:
+      return error('Not found', 404)
+  }
 }
 
 async function listPeople(env: Env) {
@@ -132,19 +137,21 @@ export default {
     if (path === '/api/me') return getMe(env, me, session.session)
 
     if (!approved) return error('Waiting for approval', 403)
-    if (path === '/api/people' || path.startsWith('/api/people/')) {
-      return isAdmin ? handlePeople(request, path, env) : error('Not found', 404)
+    switch (`${request.method} ${path}`) {
+      case 'POST /api/password':
+        return setPassword(request, env, session.session)
+      case 'GET /api/storage':
+        return getStorage(env)
     }
-
-    if (path === '/api/password' && request.method === 'POST') return setPassword(request, env, session.session)
-    if (path === '/api/storage' && request.method === 'GET') return getStorage(env)
-    if (path === '/api/albums' || path.startsWith('/api/albums/')) {
-      return handleAlbums(request, url, env, me)
+    switch (path.match(/^\/api\/([^/]+)/)?.[1]) {
+      case 'people':
+        return isAdmin ? handlePeople(request, path, env) : error('Not found', 404)
+      case 'albums':
+        return handleAlbums(request, url, env, me)
+      case 'media':
+        return handleMedia(request, url, env, ctx, me)
+      default:
+        return error('Not found', 404)
     }
-    if (path === '/api/media' || path.startsWith('/api/media/')) {
-      return handleMedia(request, url, env, ctx, me)
-    }
-
-    return error('Not found', 404)
   },
 } satisfies ExportedHandler<Env>
