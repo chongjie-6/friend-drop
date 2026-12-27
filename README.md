@@ -26,7 +26,7 @@ npx wrangler d1 migrations apply DB --local
 npm run dev
 ```
 
-Local files and data stay on your computer. The local image converter can't read HEIC, so those photos only show up locally if your browser can open them. Cloudflare's video service doesn't run locally either, so video thumbnails depend on your browser there.
+Local files and data stay on your computer, with one exception below. The local image converter can't read HEIC, so those photos only show up locally if your browser can open them. The exception is a video thumbnail your browser can't make: Cloudflare's video service has no local version, so that video is sent to your Cloudflare account to make one.
 
 ```sh
 npm test
