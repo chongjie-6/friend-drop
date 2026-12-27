@@ -64,17 +64,8 @@ export async function handleMedia(request: Request, url: URL, env: Env, ctx: Exe
     if (request.method === 'POST') return startUpload(request, env, viewer)
     return error('Not found', 404)
   }
-  if (id === 'saved' && request.method === 'POST') {
-    const ids = await readBody(request)
-    if (!Array.isArray(ids)) return error('Send the list of saved items', 400)
-    await markSaved(env, viewer, ids)
-    return Response.json({ saved: true })
-  }
-  if (route === 'GET original') {
-    const file = await serve(request, url, env, originalKey(id))
-    if (file.ok && url.searchParams.has('download')) await markSaved(env, viewer, [id])
-    return file
-  }
+  if (id === 'saved' && request.method === 'POST') return receiveSaved(request, env, viewer)
+  if (route === 'GET original') return serveOriginal(request, url, env, viewer, id)
   if (request.method === 'GET' && isCopy(action)) return serveCopy(request, url, env, id, action)
 
   const media = await env.DB.prepare('select * from media where id = ?').bind(id).first<Media>()
@@ -94,6 +85,13 @@ const markSaved = (env: Env, viewer: Viewer, ids: unknown[]) =>
   )
     .bind(viewer.id, JSON.stringify(ids))
     .run()
+
+async function receiveSaved(request: Request, env: Env, viewer: Viewer) {
+  const ids = await readBody(request)
+  if (!Array.isArray(ids)) return error('Send the list of saved items', 400)
+  await markSaved(env, viewer, ids)
+  return Response.json({ saved: true })
+}
 
 async function list(url: URL, env: Env, viewer: Viewer) {
   const [createdAt, id] = (url.searchParams.get('before') ?? `${Number.MAX_SAFE_INTEGER}_`).split('_')
@@ -204,6 +202,12 @@ async function saveCopy(env: Env, id: string, copy: Copy, image: ArrayBuffer, co
     .bind(image.byteLength - (replaced?.size ?? 0), id)
     .run()
   if (!meta.changes) await env.BUCKET.delete(copyKey(id, copy))
+}
+
+async function serveOriginal(request: Request, url: URL, env: Env, viewer: Viewer, id: string) {
+  const file = await serve(request, url, env, originalKey(id))
+  if (file.ok && url.searchParams.has('download')) await markSaved(env, viewer, [id])
+  return file
 }
 
 /** Serves a copy, first making it if that hasn't happened yet. */
