@@ -45,7 +45,7 @@ After that, `npm run deploy` is enough. It builds the site, updates the live dat
 
 The site answers on `photos.openhabits.app` as well as `workers.dev`, which China blocks. To use a different domain, change `routes` in `wrangler.jsonc`; the domain has to be in the same Cloudflare account.
 
-Then open the site, sign in with your `ADMIN_EMAIL` account, and send friends the link. They'll appear under **Account** for you to approve.
+Then open the site, sign in with your `ADMIN_EMAIL` account, and send friends the link. If a chat app opens it inside itself, they'll need to open it in Safari or Chrome, because Google blocks sign-in there. They'll appear under **Account** for you to approve.
 
 ## Limits
 

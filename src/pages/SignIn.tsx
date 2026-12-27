@@ -5,6 +5,9 @@ import Envelope from '../components/Envelope.tsx'
 import GoogleLogo from '../svg/GoogleLogo.tsx'
 import { stretch } from '../utils/password.ts'
 
+/** Google refuses to sign anyone in from the browsers built into chat apps. WeChat calls its own MicroMessenger. */
+const isInsideApp = /FBA[NV]|Instagram|MicroMessenger|\bLine\/|; wv\)/.test(navigator.userAgent)
+
 export default function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
   const [error, setError] = useState(
     new URLSearchParams(location.search).has('error') ? "Google sign-in didn't finish. Try again." : '',
@@ -43,7 +46,14 @@ export default function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void>
   }
 
   return (
-    <Envelope title="Shared photos" text="One place for everyone's photos and videos, whatever phone they're on.">
+    <Envelope
+      title="Shared photos"
+      text={
+        isInsideApp
+          ? "You've opened this inside another app, where Google won't let you sign in. Open it in Safari or Chrome, or use a password."
+          : "One place for everyone's photos and videos, whatever phone they're on."
+      }
+    >
       {error && <p className="error" role="alert">{error}</p>}
       {withPassword ? (
         <form onSubmit={signInWithPassword}>
