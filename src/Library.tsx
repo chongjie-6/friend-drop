@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { flushSync } from 'react-dom'
 import { api, ApiError, messageOf, type Album, type Me, type Media, type Page } from './api.ts'
+import { nextBatch, SHARE_LIMIT } from './batch.ts'
+import { download, fetchFile, usesShareSheet } from './save.ts'
 import { uploadAll } from './upload.ts'
 import Viewer from './Viewer.tsx'
 
@@ -17,10 +20,17 @@ export default function Library({ me, albumId, openId, onSessionChange }: Props)
   const [albums, setAlbums] = useState<Album[]>()
   const [page, setPage] = useState<Page>()
   const [errors, setErrors] = useState<string[]>([])
+  const [selected, setSelected] = useState<Set<string>>()
+  const [finding, setFinding] = useState(false)
+  const options = useRef<HTMLButtonElement>(null)
   const openedHere = useRef(false)
   const inAlbum = albumId ? { album: albumId } : undefined
   const album = albums?.find((album) => album.id === albumId)
   const canEdit = (thing: { ownerId: string }) => me.isAdmin || thing.ownerId === me.id
+  const editable = album && canEdit(album) ? album : undefined
+  const hasItems = Boolean(page?.items.length)
+  const chosen = page?.items.filter((item) => selected?.has(item.id)) ?? []
+  const older = (before: string) => api<Page>(`media?${new URLSearchParams({ ...inAlbum, before })}`)
   const hrefOf = (id: string) => `#${new URLSearchParams({ ...inAlbum, photo: id })}`
 
   const fail = useCallback(
@@ -54,11 +64,52 @@ export default function Library({ me, albumId, openId, onSessionChange }: Props)
     const before = page?.next
     if (!before) return
     try {
-      const more = await api<Page>(`media?${new URLSearchParams({ ...inAlbum, before })}`)
+      const more = await older(before)
       setPage((page) => (page?.next === before ? { items: [...page.items, ...more.items], next: more.next } : page))
     } catch (e) {
       fail(e)
     }
+  }
+
+  async function selectAll() {
+    if (!page) return
+    let { items, next } = page
+    setSelected(new Set(items.map((item) => item.id)))
+    setFinding(true)
+    try {
+      while (next) {
+        const more: Page = await older(next)
+        items = [...items, ...more.items]
+        next = more.next
+      }
+      setPage({ items, next })
+      setSelected((selected) => selected && new Set(items.map((item) => item.id)))
+    } catch (e) {
+      fail(e)
+    }
+    setFinding(false)
+  }
+
+  function toggle(id: string) {
+    setSelected((selected) => {
+      const next = new Set(selected)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  }
+
+  function stopSelecting() {
+    flushSync(() => setSelected(undefined))
+    options.current?.focus()
+  }
+
+  function onSaved(saved: Media[]) {
+    setErrors([])
+    setSelected((selected) => {
+      const left = new Set(selected)
+      saved.forEach((item) => left.delete(item.id))
+      return left.size ? left : undefined
+    })
   }
 
   async function changeAlbums(change: () => Promise<unknown>) {
@@ -94,33 +145,49 @@ export default function Library({ me, albumId, openId, onSessionChange }: Props)
 
   return (
     <>
-      <header>
-        {albumId && <a href="#">Back</a>}
-        <h1 className={albumId ? 'title' : undefined}>{albumId ? album?.name : 'Photos'}</h1>
-        {album && canEdit(album) && (
-          <>
-            <button type="button" className="quiet icon" aria-label="Album options" popoverTarget="album-menu">
-              <svg viewBox="0 0 20 4" width="20" height="4" fill="currentColor" aria-hidden="true">
-                <circle cx="2" cy="2" r="2" />
-                <circle cx="10" cy="2" r="2" />
-                <circle cx="18" cy="2" r="2" />
-              </svg>
-            </button>
-            <div className="menu" id="album-menu" popover="auto">
-              <button type="button" popoverTarget="album-menu" onClick={() => rename(album)}>Rename album</button>
-              {me.isAdmin && (
-                <button type="button" popoverTarget="album-menu" className="danger" onClick={() => removeAlbum(album)}>
-                  Delete album
-                </button>
-              )}
-            </div>
-          </>
-        )}
-        {!albumId && <a href="#account">
-          Account
-          {me.waiting > 0 && <span className="badge" aria-label={`${me.waiting} waiting for approval`}>{me.waiting}</span>}
-        </a>}
-      </header>
+      {selected ? (
+        <header>
+          <button type="button" autoFocus onClick={stopSelecting}>Cancel</button>
+          <h1 className="title" role="status">{chosen.length} selected</h1>
+          <button type="button" onClick={selectAll}>Select all</button>
+        </header>
+      ) : (
+        <header>
+          {albumId && <a href="#">Back</a>}
+          <h1 className={albumId ? 'title' : undefined}>{albumId ? album?.name : 'Photos'}</h1>
+          {!albumId && <a href="#account">
+            Account
+            {me.waiting > 0 && <span className="badge" aria-label={`${me.waiting} waiting for approval`}>{me.waiting}</span>}
+          </a>}
+          {(hasItems || editable) && (
+            <>
+              <button type="button" className="quiet icon" aria-label="Options" popoverTarget="menu" ref={options}>
+                <svg viewBox="0 0 20 4" width="20" height="4" fill="currentColor" aria-hidden="true">
+                  <circle cx="2" cy="2" r="2" />
+                  <circle cx="10" cy="2" r="2" />
+                  <circle cx="18" cy="2" r="2" />
+                </svg>
+              </button>
+              <div className="menu" id="menu" popover="auto">
+                {hasItems && (
+                  <>
+                    <button type="button" onClick={() => setSelected(new Set())}>Select photos</button>
+                    <button type="button" onClick={selectAll}>Save all</button>
+                  </>
+                )}
+                {editable && (
+                  <button type="button" popoverTarget="menu" onClick={() => rename(editable)}>Rename album</button>
+                )}
+                {editable && me.isAdmin && (
+                  <button type="button" popoverTarget="menu" className="danger" onClick={() => removeAlbum(editable)}>
+                    Delete album
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </header>
+      )}
       <main>
         {!albumId && albums && (
           <ul className="albums">
@@ -147,7 +214,14 @@ export default function Library({ me, albumId, openId, onSessionChange }: Props)
         )}
         <ul className="grid">
           {page?.items.map((item) => (
-            <Tile key={item.id} item={item} href={hrefOf(item.id)} onOpen={() => (openedHere.current = true)} />
+            <Tile
+              key={item.id}
+              item={item}
+              href={hrefOf(item.id)}
+              onOpen={() => (openedHere.current = true)}
+              selected={selected?.has(item.id)}
+              onToggle={() => toggle(item.id)}
+            />
           ))}
         </ul>
         {page?.next && <LoadMore key={page.next} onClick={loadMore} />}
@@ -176,30 +250,36 @@ export default function Library({ me, albumId, openId, onSessionChange }: Props)
           onNearEnd={loadMore}
         />
       )}
-      <AddButton
-        albumId={albumId}
-        onDone={async (failures) => {
-          await refresh()
-          if (failures.length) setErrors(failures)
-        }}
-      />
+      {selected && <SaveButton items={chosen} finding={finding} onSaved={onSaved} onError={(e) => setErrors([e])} />}
+      <div hidden={!!selected}>
+        <AddButton
+          albumId={albumId}
+          onDone={async (failures) => {
+            await refresh()
+            if (failures.length) setErrors(failures)
+          }}
+        />
+      </div>
     </>
   )
 }
 
-function Tile({ item, href, onOpen }: { item: Media; href: string; onOpen: () => void }) {
+type TileProps = { item: Media; href: string; onOpen: () => void; selected?: boolean; onToggle: () => void }
+
+function Tile({ item, href, onOpen, selected, onToggle }: TileProps) {
   const [missing, setMissing] = useState(false)
   const isVideo = item.type.startsWith('video/')
   const label = `${isVideo ? 'Video' : 'Photo'} from ${item.ownerName}`
   return (
     <li className={isVideo ? 'video' : undefined}>
-      <a href={href} onClick={onOpen} aria-label={label}>
+      <a href={href} onClick={onOpen} aria-label={label} inert={selected !== undefined}>
         {missing ? (
           item.name
         ) : (
           <img src={`/api/media/${item.id}/thumb`} alt="" loading="lazy" onError={() => setMissing(true)} />
         )}
       </a>
+      {selected !== undefined && <input type="checkbox" aria-label={label} checked={selected} onChange={onToggle} />}
     </li>
   )
 }
@@ -221,6 +301,104 @@ function LoadMore({ onClick }: { onClick: () => void }) {
   )
 }
 
+const countOf = (n: number) => (n === 1 ? '1 item' : `${n} items`)
+const sizeOf = (bytes: number) => (bytes < 1e9 ? `${Math.ceil(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`)
+const fill = (percent: number) => ({ '--filled': `${percent}%` }) as CSSProperties
+const idsOf = (items: Media[]) => items.map((item) => item.id).join()
+
+/** Browsers drop downloads that start all at once. */
+const DOWNLOAD_GAP = 300
+
+type SaveProps = {
+  items: Media[]
+  finding: boolean
+  onSaved: (items: Media[]) => void
+  onError: (message: string) => void
+}
+
+function SaveButton({ items, finding, onSaved, onError }: SaveProps) {
+  const [progress, setProgress] = useState<{ done: number; of: number }>()
+  const [ready, setReady] = useState<{ ids: string; files: File[] }>()
+  const stop = useRef<AbortController>(null)
+  useEffect(() => () => stop.current?.abort(), [])
+
+  const batch = usesShareSheet ? nextBatch(items) : items
+  const files = ready?.ids === idsOf(batch) ? ready.files : undefined
+
+  async function downloadAll(signal: AbortSignal) {
+    for (const [done, item] of items.entries()) {
+      if (signal.aborted) return
+      setProgress({ done, of: items.length })
+      download(item)
+      await new Promise((resolve) => setTimeout(resolve, DOWNLOAD_GAP))
+    }
+    if (!signal.aborted) onSaved(items)
+  }
+
+  /** Each share sheet needs its own tap, so files that are refused one stay ready for the next. */
+  async function shareAll(signal: AbortSignal) {
+    let loaded = files
+    for (let left = items; left.length; ) {
+      const batch = nextBatch(left)
+      if (batch[0].size > SHARE_LIMIT) {
+        download(batch[0])
+      } else {
+        if (!loaded) {
+          loaded = []
+          for (const [done, item] of batch.entries()) {
+            setProgress({ done, of: batch.length })
+            const file = await fetchFile(item, signal)
+            if (file) loaded.push(file)
+          }
+        }
+        try {
+          if (loaded.length) await navigator.share({ files: loaded })
+        } catch (e) {
+          if (!(e instanceof DOMException && /^(NotAllowed|Abort)Error$/.test(e.name))) throw e
+          return setReady({ ids: idsOf(batch), files: loaded })
+        }
+        loaded = undefined
+      }
+      if (signal.aborted) return
+      onSaved(batch)
+      left = left.slice(batch.length)
+    }
+  }
+
+  async function save() {
+    if (progress) return
+    stop.current = new AbortController()
+    const { signal } = stop.current
+    setProgress({ done: 0, of: batch.length })
+    setReady(undefined)
+    try {
+      await (usesShareSheet ? shareAll(signal) : downloadAll(signal))
+    } catch {
+      if (!signal.aborted) onError("Couldn't save them. Check your connection and try again.")
+    }
+    setProgress(undefined)
+  }
+
+  let label = `Save ${countOf(items.length)}, ${sizeOf(items.reduce((sum, item) => sum + item.size, 0))}`
+  if (!items.length) label = 'Tap photos to select them'
+  if (files) label = batch.length < items.length ? `Tap to save ${batch.length} of ${items.length}` : 'Ready, tap to save'
+  if (finding) label = 'Finding everything…'
+  if (progress) label = `${usesShareSheet ? 'Getting ready' : 'Saving'}, ${progress.done + 1} of ${progress.of}`
+
+  return (
+    <button
+      type="button"
+      className="add"
+      style={fill(progress ? (progress.done / progress.of) * 100 : 100)}
+      aria-busy={!!progress}
+      disabled={!items.length || finding}
+      onClick={save}
+    >
+      <span role="status">{label}</span>
+    </button>
+  )
+}
+
 function AddButton({ albumId, onDone }: { albumId: string | null; onDone: (failures: string[]) => void }) {
   const [progress, setProgress] = useState<{ files: number; bytes: number; sent: number }>()
 
@@ -236,10 +414,10 @@ function AddButton({ albumId, onDone }: { albumId: string | null; onDone: (failu
 
   const percent = progress ? Math.floor((progress.sent / progress.bytes) * 100) : 100
   return (
-    <label className="add" style={{ '--filled': `${percent}%` } as CSSProperties} aria-busy={!!progress}>
+    <label className="add" style={fill(percent)} aria-busy={!!progress}>
       <span role="status">
         {progress
-          ? `Adding ${progress.files === 1 ? '1 item' : `${progress.files} items`}, ${percent}%`
+          ? `Adding ${countOf(progress.files)}, ${percent}%`
           : 'Add photos and videos'}
       </span>
       <input
