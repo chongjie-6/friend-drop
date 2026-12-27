@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type Ref } from 'react'
 import { flushSync } from 'react-dom'
+import { mayEdit } from './utils/access.ts'
 import { api, ApiError, messageOf, type Album, type Me, type Media, type Page } from './api.ts'
-import { deleteAll, nextBatch, SHARE_LIMIT } from './batch.ts'
+import { deleteAll, nextBatch, SHARE_LIMIT } from './utils/batch.ts'
 import Dots from './Dots.tsx'
-import { download, fetchFile, share, usesShareSheet } from './save.ts'
-import type { Uploads } from './useUploads.ts'
+import ErrorText from './ErrorText.tsx'
+import type { Uploads } from './hooks/useUploads.ts'
+import { download, fetchFile, fileUrl, share, usesShareSheet } from './utils/save.ts'
 import Viewer from './Viewer.tsx'
 
 /** Adds new arrivals on top without dropping the older pages someone has already scrolled through. */
@@ -38,7 +40,7 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
   const inAlbum = isHome ? undefined : { album: albumId }
   const album = albums?.find((album) => album.id === albumId)
   const deleted = albums && albumId && !album
-  const canEdit = (thing: { ownerId: string }) => me.isAdmin || thing.ownerId === me.id
+  const canEdit = (thing: { ownerId: string }) => mayEdit(me, thing)
   const editable = album && canEdit(album) ? album : undefined
   const hasItems = !isHome && Boolean(page?.items.length)
   /** Whoever added something most likely still has it. */
@@ -233,7 +235,7 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
             {[{ id: '', name: 'All photos', coverId: page?.items[0]?.id }, ...albums].map((album) => (
               <li key={album.id}>
                 <a href={`#album=${album.id}`}>
-                  {album.coverId && <img src={`/api/media/${album.coverId}/thumb`} alt="" loading="lazy" />}
+                  {album.coverId && <img src={fileUrl(album.coverId, 'thumb')} alt="" loading="lazy" />}
                   <span>{album.name}</span>
                 </a>
               </li>
@@ -241,7 +243,7 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
             <li><button type="button" className="quiet" onClick={newAlbum}>New album</button></li>
           </ul>
         )}
-        {error && <p className="error" role="alert">{error}</p>}
+        <ErrorText text={error} />
         {page?.items.length === 0 && !page.next && (
           <p className="empty">
             {deleted
@@ -326,7 +328,7 @@ function Tile({ item, href, onOpen, selected, onToggle }: TileProps) {
         {missing ? (
           item.name
         ) : (
-          <img src={`/api/media/${item.id}/thumb`} alt="" loading="lazy" onError={() => setMissing(true)} />
+          <img src={fileUrl(item.id, 'thumb')} alt="" loading="lazy" onError={() => setMissing(true)} />
         )}
       </a>
       {selected !== undefined && (
@@ -415,10 +417,7 @@ function SelectionBar({ items, canEdit, hint, finding, onSaved, onDeleted, onErr
             if (file) loaded.push(file)
           }
         }
-        try {
-          if (loaded.length) await share(batch, loaded)
-        } catch (e) {
-          if (!(e instanceof DOMException && /^(NotAllowed|Abort)Error$/.test(e.name))) throw e
+        if (loaded.length && !(await share(batch, loaded))) {
           return setReady({ ids: idsOf(batch), files: loaded })
         }
         loaded = undefined
@@ -508,9 +507,7 @@ function UploadNotice({ uploads: { result, tryAgain, dismiss } }: { uploads: Upl
       {unsent.length > 0 && (
         <p role="alert">{countOf(unsent.length)} still to add. Check your connection, then try again.</p>
       )}
-      {refused.map((message, i) => (
-        <p className="error" role="alert" key={i}>{message}</p>
-      ))}
+      {refused.map((message, i) => <ErrorText text={message} key={i} />)}
       {duplicates > 0 && <p role="status">Skipped {countOf(duplicates)} you'd already added.</p>}
       <div>
         {unsent.length > 0 && <button type="button" onClick={tryAgain}>Try again</button>}

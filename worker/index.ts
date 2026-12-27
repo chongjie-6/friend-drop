@@ -1,6 +1,6 @@
 import { betterAuth } from 'better-auth'
 import { handleAlbums } from './albums.ts'
-import { error } from './http.ts'
+import { error, readBody } from './http.ts'
 import { handleMedia, STORAGE_BYTES } from './media.ts'
 import { hash, isStretched, verify } from './password.ts'
 
@@ -44,7 +44,7 @@ const canSetPassword = (session: { createdAt: Date }) => Date.now() - session.cr
 
 /** Adds or replaces a password, and signs the person out everywhere else. */
 async function setPassword(request: Request, env: Env, session: { id: string; userId: string; createdAt: Date }) {
-  const body = await request.json<{ password?: unknown }>().catch(() => null)
+  const body = await readBody<{ password?: unknown }>(request)
   if (!isStretched(body?.password)) return error('That password could not be read. Try again.', 400)
   if (!canSetPassword(session)) {
     return error('To keep your account safe, sign out and back in before setting a password.', 403)
@@ -61,27 +61,56 @@ async function setPassword(request: Request, env: Env, session: { id: string; us
   return Response.json({ hasPassword: true })
 }
 
+/** Everyone the admin decides about, so the waiting count always matches the list. Bind the admin's email. */
+const FRIENDS = 'emailVerified = 1 and lower(email) <> lower(?)'
+
+type Me = { id: string; name: string; email: string; isAdmin: boolean; approved: boolean }
+
+async function getMe(env: Env, me: Me, session: { createdAt: Date }) {
+  const waiting = me.isAdmin
+    ? await env.DB.prepare(`select count(*) as n from user where approved = 0 and ${FRIENDS}`)
+        .bind(env.ADMIN_EMAIL)
+        .first<number>('n')
+    : 0
+  const hasPassword = Boolean(
+    await env.DB.prepare("select 1 from account where userId = ? and providerId = 'credential'").bind(me.id).first(),
+  )
+  return Response.json({ ...me, waiting, hasPassword, canSetPassword: canSetPassword(session) })
+}
+
+async function getStorage(env: Env) {
+  const used = await env.DB.prepare('select bytes from storage').first<number>('bytes')
+  return Response.json({ used, limit: STORAGE_BYTES })
+}
+
 async function handlePeople(request: Request, path: string, env: Env) {
-  if (path === '/api/people' && request.method === 'GET') {
-    const { results } = await env.DB.prepare(
-      'select id, name, email, approved from user where emailVerified = 1 and lower(email) <> lower(?) order by createdAt desc',
-    )
-      .bind(env.ADMIN_EMAIL)
-      .all<{ approved: number }>()
-    return Response.json(results.map((person) => ({ ...person, approved: person.approved === 1 })))
-  }
-
   const id = path.match(/^\/api\/people\/([\w-]+)$/)?.[1]
-  if (id && request.method === 'PATCH') {
-    const body = await request.json<{ approved?: unknown }>().catch(() => null)
-    if (typeof body?.approved !== 'boolean') return error('Send approved as true or false', 400)
-    const { meta } = await env.DB.prepare('update user set approved = ? where id = ? and emailVerified = 1')
-      .bind(body.approved ? 1 : 0, id)
-      .run()
-    return meta.changes ? Response.json({ approved: body.approved }) : error('Not found', 404)
+  switch (request.method) {
+    case 'GET':
+      return path === '/api/people' ? listPeople(env) : error('Not found', 404)
+    case 'PATCH':
+      return id ? setApproved(request, env, id) : error('Not found', 404)
+    default:
+      return error('Not found', 404)
   }
+}
 
-  return error('Not found', 404)
+async function listPeople(env: Env) {
+  const { results } = await env.DB.prepare(
+    `select id, name, email, approved from user where ${FRIENDS} order by createdAt desc`,
+  )
+    .bind(env.ADMIN_EMAIL)
+    .all<{ approved: number }>()
+  return Response.json(results.map((person) => ({ ...person, approved: person.approved === 1 })))
+}
+
+async function setApproved(request: Request, env: Env, id: string) {
+  const body = await readBody<{ approved?: unknown }>(request)
+  if (typeof body?.approved !== 'boolean') return error('Send approved as true or false', 400)
+  const { meta } = await env.DB.prepare('update user set approved = ? where id = ? and emailVerified = 1')
+    .bind(body.approved ? 1 : 0, id)
+    .run()
+  return meta.changes ? Response.json({ approved: body.approved }) : error('Not found', 404)
 }
 
 export default {
@@ -104,47 +133,25 @@ export default {
     const { user } = session
     const isAdmin = user.emailVerified && user.email.toLowerCase() === env.ADMIN_EMAIL.toLowerCase()
     const approved = isAdmin || Boolean(user.approved)
-
-    if (path === '/api/me') {
-      const waiting = isAdmin
-        ? await env.DB.prepare(
-            'select count(*) as n from user where approved = 0 and emailVerified = 1 and lower(email) <> lower(?)',
-          )
-            .bind(env.ADMIN_EMAIL)
-            .first<number>('n')
-        : 0
-      const hasPassword = Boolean(
-        await env.DB.prepare("select 1 from account where userId = ? and providerId = 'credential'").bind(user.id).first(),
-      )
-      return Response.json({
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        isAdmin,
-        approved,
-        waiting,
-        hasPassword,
-        canSetPassword: canSetPassword(session.session),
-      })
-    }
+    const me = { id: user.id, name: user.name, email: user.email, isAdmin, approved }
+    if (path === '/api/me') return getMe(env, me, session.session)
 
     if (!approved) return error('Waiting for approval', 403)
-    if (path === '/api/people' || path.startsWith('/api/people/')) {
-      return isAdmin ? handlePeople(request, path, env) : error('Not found', 404)
+    switch (`${request.method} ${path}`) {
+      case 'POST /api/password':
+        return setPassword(request, env, session.session)
+      case 'GET /api/storage':
+        return getStorage(env)
     }
-
-    if (path === '/api/password' && request.method === 'POST') return setPassword(request, env, session.session)
-    if (path === '/api/storage' && request.method === 'GET') {
-      const used = await env.DB.prepare('select bytes from storage').first<number>('bytes')
-      return Response.json({ used, limit: STORAGE_BYTES })
+    switch (path.match(/^\/api\/([^/]+)/)?.[1]) {
+      case 'people':
+        return isAdmin ? handlePeople(request, path, env) : error('Not found', 404)
+      case 'albums':
+        return handleAlbums(request, url, env, me)
+      case 'media':
+        return handleMedia(request, url, env, ctx, me)
+      default:
+        return error('Not found', 404)
     }
-    if (path === '/api/albums' || path.startsWith('/api/albums/')) {
-      return handleAlbums(request, url, env, { id: user.id, isAdmin })
-    }
-    if (path === '/api/media' || path.startsWith('/api/media/')) {
-      return handleMedia(request, url, env, ctx, { id: user.id, isAdmin })
-    }
-
-    return error('Not found', 404)
   },
 } satisfies ExportedHandler<Env>

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { discard, queueUp, uploadAll, type Upload } from './upload.ts'
+import { discard, queueUp, uploadAll, type Upload } from '../upload.ts'
 
 const NOTHING = { unsent: [] as Upload[], refused: [] as string[], duplicates: 0 }
 

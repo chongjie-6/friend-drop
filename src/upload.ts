@@ -1,8 +1,6 @@
 import { api, ApiError, messageOf } from './api.ts'
-import { sendsView } from './view.ts'
+import { sendsView, THUMB_PIXELS, VIEW_PIXELS } from './utils/view.ts'
 
-const THUMB_PIXELS = 480
-const VIEW_PIXELS = 2048
 const TYPE_BY_EXTENSION: Record<string, string> = {
   mov: 'video/quicktime',
   mp4: 'video/mp4',

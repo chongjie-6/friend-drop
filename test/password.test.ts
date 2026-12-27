@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
-import { stretch } from '../src/password.ts'
+import { stretch } from '../src/utils/password.ts'
 import { startApp } from './helpers.ts'
 
 let app: Awaited<ReturnType<typeof startApp>>

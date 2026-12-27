@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
-import { api, messageOf, replaceRoute, type Album, type Media } from './api.ts'
-import { SHARE_LIMIT } from './batch.ts'
+import { api, messageOf, type Album, type Media } from './api.ts'
+import { deleteItem, SHARE_LIMIT } from './utils/batch.ts'
 import Dots from './Dots.tsx'
-import { fetchFile, originalOf, share, usesShareSheet } from './save.ts'
-import { hasView } from './view.ts'
+import ErrorText from './ErrorText.tsx'
+import { replaceRoute } from './hooks/useRoute.ts'
+import { fetchFile, fileUrl, share, usesShareSheet } from './utils/save.ts'
+import { hasView } from './utils/view.ts'
 
 /** How far a finger has to travel, in pixels, before it counts as a drag and then as a swipe. */
 const DRAG = 8
@@ -151,7 +153,7 @@ export default function Viewer(props: Props) {
   async function remove() {
     if (!confirm("Delete this for everyone? This can't be undone.")) return
     try {
-      await api(`media/${item.id}`, 'DELETE')
+      await deleteItem(item)
       stepAside()
       onDeleted([item])
     } catch (e) {
@@ -198,7 +200,7 @@ export default function Viewer(props: Props) {
           <li key={item.id}>{Math.abs(i - index) <= 1 && <Slide item={item} />}</li>
         ))}
       </ul>
-      {error && <p className="error" role="alert">{error}</p>}
+      <ErrorText text={error} />
     </dialog>
   )
 }
@@ -206,14 +208,14 @@ export default function Viewer(props: Props) {
 function Slide({ item }: { item: Media }) {
   const [failures, setFailures] = useState(0)
   const version = [...(hasView(item) ? ['view'] : []), 'original'][failures]
-  const src = `/api/media/${item.id}/${version}`
   const onError = () => setFailures(failures + 1)
   if (!version) return <p>This phone can't show {item.name}. Save it to open it in another app.</p>
+  const src = fileUrl(item.id, version)
   if (item.type.startsWith('video/')) {
     return (
       <video
         src={src}
-        poster={`/api/media/${item.id}/thumb`}
+        poster={fileUrl(item.id, 'thumb')}
         controls
         playsInline
         preload="metadata"
@@ -228,29 +230,32 @@ type SaveProps = { item: Media; onSaved: () => void; onError: (message: string) 
 
 function Save({ item, onSaved, onError }: SaveProps) {
   const [state, setState] = useState<'idle' | 'loading' | File>('idle')
+  const stop = useRef<AbortController>(null)
+  useEffect(() => () => stop.current?.abort(), [])
 
   const label = item.saved ? 'Save again' : 'Save'
   if (!usesShareSheet || item.size > SHARE_LIMIT) {
-    return <a className="button" href={`${originalOf(item)}?download`} download={item.name} onClick={onSaved}>{label}</a>
+    return <a className="button" href={fileUrl(item.id, 'original?download')} download={item.name} onClick={onSaved}>{label}</a>
   }
 
   async function save() {
-    let file = state instanceof File ? state : undefined
+    stop.current = new AbortController()
+    const { signal } = stop.current
+    let file = state instanceof File ? state : null
     try {
       if (!file) {
         setState('loading')
-        file = (await fetchFile(item)) ?? undefined
+        file = await fetchFile(item, signal)
         if (!file) throw new Error('Deleted')
       }
-      await share([item], [file])
+      // iOS forgets the tap if loading takes too long, so the file waits for a second one.
+      if (!(await share([item], [file]))) return setState(file)
       onSaved()
       setState('idle')
-    } catch (e) {
-      const name = e instanceof DOMException ? e.name : ''
-      // iOS forgets the tap if loading takes too long, so keep the file ready for a second one.
-      if (name === 'NotAllowedError' && file) return setState(file)
+    } catch {
+      if (signal.aborted) return
       setState('idle')
-      if (name !== 'AbortError') onError("Couldn't save this one. Check your connection and try again.")
+      onError("Couldn't save this one. Check your connection and try again.")
     }
   }
 
