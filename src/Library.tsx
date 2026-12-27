@@ -95,14 +95,24 @@ export default function Library({ me, albumId, openId, onSessionChange }: Props)
   return (
     <>
       <header>
-        {albumId ? <a href="#">Back</a> : <h1>Photos</h1>}
+        {albumId && <a href="#">Back</a>}
+        <h1 className={albumId ? 'title' : undefined}>{albumId ? album?.name : 'Photos'}</h1>
         {album && canEdit(album) && (
-          <div className="tools">
-            <button type="button" className="quiet" onClick={() => rename(album)}>Rename</button>
-            <button type="button" className="quiet" aria-label="Delete album" onClick={() => removeAlbum(album)}>
-              Delete
+          <>
+            <button type="button" className="quiet icon" aria-label="Album options" popoverTarget="album-menu">
+              <svg viewBox="0 0 20 4" width="20" height="4" fill="currentColor" aria-hidden="true">
+                <circle cx="2" cy="2" r="2" />
+                <circle cx="10" cy="2" r="2" />
+                <circle cx="18" cy="2" r="2" />
+              </svg>
             </button>
-          </div>
+            <div className="menu" id="album-menu" popover="auto">
+              <button type="button" popoverTarget="album-menu" onClick={() => rename(album)}>Rename album</button>
+              <button type="button" popoverTarget="album-menu" className="danger" onClick={() => removeAlbum(album)}>
+                Delete album
+              </button>
+            </div>
+          </>
         )}
         {!albumId && <a href="#account">
           Account
@@ -110,7 +120,6 @@ export default function Library({ me, albumId, openId, onSessionChange }: Props)
         </a>}
       </header>
       <main>
-        {albumId && <h1 className="title">{album?.name}</h1>}
         {!albumId && albums && (
           <ul className="albums">
             {albums.map((album) => (

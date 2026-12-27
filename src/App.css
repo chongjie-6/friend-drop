@@ -88,15 +88,54 @@ header a {
   text-align: center;
 }
 
-.tools {
-  display: flex;
-  gap: 8px;
+.title {
+  flex: 1;
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+  text-align: center;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
-.title {
-  min-height: 1.45em;
-  padding: 4px 16px 12px;
-  overflow-wrap: anywhere;
+/* Keeps the name centred when there's no options button to balance Back */
+.title:last-child {
+  padding-right: 52px;
+}
+
+.icon {
+  flex: none;
+  width: 44px;
+  padding: 0;
+}
+
+.menu {
+  inset: calc(60px + env(safe-area-inset-top)) 16px auto auto;
+  min-width: 180px;
+  margin: 0;
+  padding: 4px;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 8px 24px #0004;
+  transform-origin: top right;
+}
+
+.menu:popover-open {
+  display: grid;
+}
+
+.menu button {
+  justify-content: flex-start;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+}
+
+.menu .danger {
+  color: var(--danger);
 }
 
 /* Albums look like the paper envelopes prints come in, thumb notch included */
@@ -514,7 +553,8 @@ main:has(.grid) {
 .page li,
 .page [role='status'],
 .empty,
-.error {
+.error,
+.menu:popover-open {
   animation: appear 200ms ease-out;
 }
 
