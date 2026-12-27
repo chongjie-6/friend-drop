@@ -1,5 +1,5 @@
-import { mayEdit } from '../src/access.ts'
-import { CONVERTIBLE, hasView, isHeic, sendsView, THUMB_PIXELS, VIEW_PIXELS } from '../src/view.ts'
+import { mayEdit } from '../src/utils/access.ts'
+import { CONVERTIBLE, hasView, isHeic, sendsView, THUMB_PIXELS, VIEW_PIXELS } from '../src/utils/view.ts'
 import { albumExists } from './albums.ts'
 import { error, readBody, type Viewer } from './http.ts'
 

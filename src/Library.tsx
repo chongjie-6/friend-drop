@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type Ref } from 'react'
 import { flushSync } from 'react-dom'
-import { mayEdit } from './access.ts'
+import { mayEdit } from './utils/access.ts'
 import { api, ApiError, messageOf, type Album, type Me, type Media, type Page } from './api.ts'
-import { deleteAll, nextBatch, SHARE_LIMIT } from './batch.ts'
+import { deleteAll, nextBatch, SHARE_LIMIT } from './utils/batch.ts'
 import Dots from './Dots.tsx'
 import ErrorText from './ErrorText.tsx'
 import type { Uploads } from './hooks/useUploads.ts'
-import { download, fetchFile, fileUrl, share, usesShareSheet } from './save.ts'
+import { download, fetchFile, fileUrl, share, usesShareSheet } from './utils/save.ts'
 import Viewer from './Viewer.tsx'
 
 /** Adds new arrivals on top without dropping the older pages someone has already scrolled through. */

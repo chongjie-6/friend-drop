@@ -1,4 +1,4 @@
-import { mayEdit } from '../src/access.ts'
+import { mayEdit } from '../src/utils/access.ts'
 import { error, readBody, type Viewer } from './http.ts'
 
 export async function handleAlbums(request: Request, url: URL, env: Env, viewer: Viewer) {

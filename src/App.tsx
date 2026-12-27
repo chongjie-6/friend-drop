@@ -6,7 +6,7 @@ import Library from './Library.tsx'
 import { api, messageOf, type Me } from './api.ts'
 import { useRoute } from './hooks/useRoute.ts'
 import { useUploads } from './hooks/useUploads.ts'
-import { stretch } from './password.ts'
+import { stretch } from './utils/password.ts'
 import './App.css'
 
 const auth = createAuthClient()

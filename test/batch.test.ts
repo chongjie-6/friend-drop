@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
 import type { Media } from '../src/api.ts'
-import { deleteAll, deleteItem, nextBatch, SHARE_LIMIT } from '../src/batch.ts'
-import { share } from '../src/save.ts'
+import { deleteAll, deleteItem, nextBatch, SHARE_LIMIT } from '../src/utils/batch.ts'
+import { share } from '../src/utils/save.ts'
 
 const items = (...sizes: number[]) => sizes.map((size) => ({ size }))
 

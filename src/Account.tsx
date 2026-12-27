@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { api, messageOf, type Me, type Person } from './api.ts'
 import ErrorText from './ErrorText.tsx'
-import { MIN_PASSWORD, stretch } from './password.ts'
+import { MIN_PASSWORD, stretch } from './utils/password.ts'
 
 export default function Account({ me, onSignOut, onChange }: { me: Me; onSignOut: () => void; onChange: () => void }) {
   return (
