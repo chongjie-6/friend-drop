@@ -221,6 +221,16 @@ test('files already on the site are counted, not sent', async () => {
   assert.deepEqual(finished, ['b.jpg'])
 })
 
+test('different photos with the same name and size are all kept when picked together', () => {
+  const pick = () => queueUp([file('image.jpg', 'aa'), file('image.jpg', 'bb'), file('image.jpg', 'cc')], null, [])
+  assert.deepEqual(names(pick()), ['image.jpg', 'image (2).jpg', 'image (3).jpg'])
+  assert.equal(pick()[1].file.type, 'image/jpeg')
+  assert.deepEqual(names(queueUp([file('clip', 'a'), file('clip', 'b')], null, [])), ['clip', 'clip (2)'])
+
+  const again = queueUp([file('image.jpg', 'aa'), file('image.jpg', 'bb'), file('image.jpg', 'cc')], null, pick())
+  assert.deepEqual(names(again), ['image.jpg', 'image (2).jpg', 'image (3).jpg'], 'picking them again adds nothing')
+})
+
 test('picking a file again reuses its half-finished upload and brings the rest along', () => {
   const [a, b] = queueUp([file('a.jpg', '0123456789'), file('b.jpg', 'x')], null, [])
   Object.assign(a, { id: 'a', partBytes: PART_BYTES, parts: ['etag'], sent: 4 })
