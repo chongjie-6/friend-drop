@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type Ref } from 'react'
 import { flushSync } from 'react-dom'
 import { api, ApiError, messageOf, type Album, type Me, type Media, type Page } from './api.ts'
 import { nextBatch, SHARE_LIMIT } from './batch.ts'
@@ -30,10 +30,12 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
   const [selected, setSelected] = useState<Set<string>>()
   const [finding, setFinding] = useState(false)
   const options = useRef<HTMLButtonElement>(null)
+  const picker = useRef<HTMLInputElement>(null)
   const openedHere = useRef(false)
   const isHome = albumId === null
   const inAlbum = isHome ? undefined : { album: albumId }
   const album = albums?.find((album) => album.id === albumId)
+  const deleted = albums && albumId && !album
   const canEdit = (thing: { ownerId: string }) => me.isAdmin || thing.ownerId === me.id
   const editable = album && canEdit(album) ? album : undefined
   const hasItems = !isHome && Boolean(page?.items.length)
@@ -225,13 +227,27 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
         {error && <p className="error" role="alert">{error}</p>}
         {page?.items.length === 0 && (
           <p className="empty">
-            {albums && albumId && !album
+            {deleted
               ? 'This album was deleted. Its photos and videos are still in All photos.'
               : "Nothing here yet. Add the first photos or videos and everyone who's approved will see them."}
           </p>
         )}
         {!isHome && (
           <ul className="grid">
+            {page && albumId && !deleted && (
+              <li className="plus">
+                <button
+                  type="button"
+                  aria-label="Add photos and videos"
+                  disabled={adding || !!selected}
+                  onClick={() => picker.current?.click()}
+                >
+                  <svg viewBox="0 0 28 28" width="28" height="28" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true">
+                    <path d="M14 3v22M3 14h22" />
+                  </svg>
+                </button>
+              </li>
+            )}
             {page?.items.map((item) => (
               <Tile
                 key={item.id}
@@ -281,7 +297,7 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
       )}
       <div hidden={!!selected}>
         <UploadNotice uploads={uploads} />
-        <AddButton uploads={uploads} albumId={albumId || null} />
+        <AddButton uploads={uploads} albumId={albumId || null} ref={picker} />
       </div>
     </>
   )
@@ -454,7 +470,9 @@ function UploadNotice({ uploads: { result, tryAgain, dismiss } }: { uploads: Upl
   )
 }
 
-function AddButton({ uploads: { progress, add }, albumId }: { uploads: Uploads; albumId: string | null }) {
+type AddProps = { uploads: Uploads; albumId: string | null; ref: Ref<HTMLInputElement> }
+
+function AddButton({ uploads: { progress, add }, albumId, ref }: AddProps) {
   return (
     <label className="add" style={fill(progress?.percent ?? 100)} aria-busy={!!progress}>
       <span role="status">
@@ -462,6 +480,7 @@ function AddButton({ uploads: { progress, add }, albumId }: { uploads: Uploads; 
       </span>
       <input
         type="file"
+        ref={ref}
         accept="image/*,video/*"
         multiple
         disabled={!!progress}
