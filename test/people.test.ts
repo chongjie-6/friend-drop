@@ -22,13 +22,19 @@ test('people wait until the owner approves them, and lose access when removed', 
   assert.partialDeepStrictEqual(me, { isAdmin: true, approved: true, waiting: 1 })
 
   const people = await (await owner.send('people')).json()
-  assert.deepEqual(people, [{ id: friend.id, name: 'friend', email: 'friend@example.com', approved: false }])
+  assert.deepEqual(people, [{ id: friend.id, name: 'friend', email: 'friend@example.com', approved: false, removed: false }])
 
   assert.equal((await owner.send(`people/${friend.id}`, 'PATCH', { approved: true })).status, 200)
   assert.equal((await friend.send('media')).status, 200)
 
-  await owner.send(`people/${friend.id}`, 'PATCH', { approved: false })
-  assert.equal((await friend.send('media')).status, 403)
+  const after = async (approved: boolean) => {
+    await owner.send(`people/${friend.id}`, 'PATCH', { approved })
+    const { waiting } = await read<{ waiting: number }>(await owner.send('me'))
+    const [{ removed }] = await read<{ removed: boolean }[]>(await owner.send('people'))
+    return { access: (await friend.send('media')).status, waiting, removed }
+  }
+  assert.deepEqual(await after(false), { access: 403, waiting: 0, removed: true }, "removing isn't asking again")
+  assert.deepEqual(await after(true), { access: 200, waiting: 0, removed: false })
 })
 
 test("files stay shut to signed-out visitors and to people who aren't approved", async () => {
