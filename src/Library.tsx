@@ -1,10 +1,21 @@
-import { useCallback, useEffect, useState, type CSSProperties } from 'react'
-import { api, ApiError, messageOf, type Me, type Media, type Page } from './api.ts'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { api, ApiError, messageOf, useRoute, type Me, type Media, type Page } from './api.ts'
 import { uploadAll } from './upload.ts'
+import Viewer from './Viewer.tsx'
+
+/** Adds new arrivals on top without dropping the older pages someone has already scrolled through. */
+function merge(old: Page | undefined, fresh: Page): Page {
+  const last = fresh.items.at(-1)
+  const at = old?.items.findIndex((item) => item.id === last?.id) ?? -1
+  if (!old || !fresh.next || at < 0) return fresh
+  return { items: [...fresh.items, ...old.items.slice(at + 1)], next: old.next }
+}
 
 export default function Library({ me, onSessionChange }: { me: Me; onSessionChange: () => void }) {
   const [page, setPage] = useState<Page>()
   const [errors, setErrors] = useState<string[]>([])
+  const openedHere = useRef(false)
+  const openId = useRoute().get('photo')
 
   const fail = useCallback(
     (error: unknown) => {
@@ -13,7 +24,7 @@ export default function Library({ me, onSessionChange }: { me: Me; onSessionChan
     },
     [onSessionChange],
   )
-  const refresh = useCallback(() => api<Page>('media').then(setPage, fail), [fail])
+  const refresh = useCallback(() => api<Page>('media').then((fresh) => setPage((old) => merge(old, fresh)), fail), [fail])
 
   useEffect(() => {
     refresh()
@@ -25,10 +36,11 @@ export default function Library({ me, onSessionChange }: { me: Me; onSessionChan
   }, [refresh])
 
   async function loadMore() {
-    if (!page?.next) return
+    const before = page?.next
+    if (!before) return
     try {
-      const more = await api<Page>(`media?before=${page.next}`)
-      setPage((page) => page && { items: [...page.items, ...more.items], next: more.next })
+      const more = await api<Page>(`media?before=${before}`)
+      setPage((page) => (page?.next === before ? { items: [...page.items, ...more.items], next: more.next } : page))
     } catch (e) {
       fail(e)
     }
@@ -51,10 +63,22 @@ export default function Library({ me, onSessionChange }: { me: Me; onSessionChan
           <p className="empty">Nothing here yet. Add the first photos or videos and everyone who's approved will see them.</p>
         )}
         <ul className="grid">
-          {page?.items.map((item) => <Tile key={item.id} item={item} />)}
+          {page?.items.map((item) => (
+            <Tile key={item.id} item={item} onOpen={() => (openedHere.current = true)} />
+          ))}
         </ul>
         {page?.next && <LoadMore key={page.next} onVisible={loadMore} />}
       </main>
+      {page && openId && page.items.some((item) => item.id === openId) && (
+        <Viewer
+          items={page.items}
+          startId={openId}
+          canDelete={(item) => me.isAdmin || item.ownerId === me.id}
+          onClose={() => (openedHere.current ? history.back() : location.replace('#'))}
+          onDeleted={(id) => setPage((page) => page && { ...page, items: page.items.filter((item) => item.id !== id) })}
+          onNearEnd={loadMore}
+        />
+      )}
       <AddButton
         onDone={(failures) => {
           refresh().then(() => failures.length && setErrors(failures))
@@ -65,21 +89,19 @@ export default function Library({ me, onSessionChange }: { me: Me; onSessionChan
   )
 }
 
-function Tile({ item }: { item: Media }) {
+function Tile({ item, onOpen }: { item: Media; onOpen: () => void }) {
   const [missing, setMissing] = useState(false)
   const isVideo = item.type.startsWith('video/')
+  const label = `${isVideo ? 'Video' : 'Photo'} from ${item.ownerName}`
   return (
     <li className={isVideo ? 'video' : undefined}>
-      {missing ? (
-        <span>{item.name}</span>
-      ) : (
-        <img
-          src={`/api/media/${item.id}/thumb`}
-          alt={`${isVideo ? 'Video' : 'Photo'} from ${item.ownerName}`}
-          loading="lazy"
-          onError={() => setMissing(true)}
-        />
-      )}
+      <a href={`#photo=${item.id}`} onClick={onOpen} aria-label={label}>
+        {missing ? (
+          item.name
+        ) : (
+          <img src={`/api/media/${item.id}/thumb`} alt="" loading="lazy" onError={() => setMissing(true)} />
+        )}
+      </a>
     </li>
   )
 }
