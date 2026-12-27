@@ -1,78 +1,48 @@
-# React + TypeScript + Vite
+# Friend Drop
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+A private place for a group of friends to share photos and videos between iPhones and Android phones. People sign in with Google, you approve them, and everyone approved can view, add and save. You can delete anything; everyone else can delete what they added.
 
-Currently, two official plugins are available:
+It runs on Cloudflare's free plan: a Worker for the site and API, D1 for the database, R2 for the files and Images for converting HEIC photos.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Set up Google sign-in
 
-## React Compiler
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a project and open **Google Auth Platform**. Fill in the app name and contact email, and choose **External** as the audience.
+2. Under **Clients**, create a **Web application** client with these redirect URIs:
+   - `http://localhost:5173/api/auth/callback/google`
+   - `https://friend-drop.<your-subdomain>.workers.dev/api/auth/callback/google`
+3. Under **Audience**, publish the app. Until you do, only the test users you list there can sign in.
+4. Copy `.env.example` to `.env` and fill it in. `ADMIN_EMAIL` is the Google account that approves everyone else.
 
-The React Compiler is enabled on this template. See [this documentation](https://react.dev/learn/react-compiler) for more information.
+## Run it locally
 
-Note: This will impact Vite dev & build performances.
-You can also try [the experimental native React Compiler support in plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react/README.md#rust-react-compiler) by using `compiler: true` in the plugin options instead of using the Babel plugin.
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```sh
+npm install
+npx wrangler d1 migrations apply DB --local
+npm run dev
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+Local files and data stay on your computer. The local image converter can't read HEIC, so those photos only show up locally if your browser can open them.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```sh
+npm test
+npm run lint
 ```
+
+## Deploy
+
+The first time, send your secrets along with the code:
+
+```sh
+npm run deploy -- --secrets-file .env
+```
+
+After that, `npm run deploy` is enough. It builds the site, updates the live database and publishes the Worker.
+
+Then open the site, sign in with your `ADMIN_EMAIL` account, and send friends the link. They'll appear under **Account** for you to approve.
+
+## Limits
+
+- Uploads stop at 9.5 GB in total, just under R2's free 10 GB. To go higher, raise `STORAGE_BYTES` in `worker/media.ts`; Cloudflare bills storage past 10 GB.
+- Videos are stored and played as they were filmed. If a phone can't play a friend's video in the browser, saving it still works.
+- HEIC photos over 20 MB can't be converted by Cloudflare, so they only show up if the uploading phone could read them.
+- Shared photos keep their location data.
