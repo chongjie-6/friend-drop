@@ -91,7 +91,12 @@ header a {
 .tools {
   display: flex;
   gap: 8px;
+}
+
+.title {
+  min-height: 1.45em;
   padding: 4px 16px 12px;
+  overflow-wrap: anywhere;
 }
 
 /* Albums look like the paper envelopes prints come in, thumb notch included */
