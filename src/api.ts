@@ -9,6 +9,8 @@ export type Me = {
   approved: boolean
   waiting: number
   hasPassword: boolean
+  /** False once a sign-in is a day old. */
+  canSetPassword: boolean
 }
 
 export type Person = { id: string; name: string; email: string; approved: boolean }

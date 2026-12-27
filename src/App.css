@@ -549,6 +549,26 @@ main:has(.grid, .albums) {
   overflow-wrap: anywhere;
 }
 
+/* Sits high up so the keyboard doesn't cover it */
+.prompt {
+  width: min(100% - 32px, 420px);
+  margin: calc(24px + env(safe-area-inset-top)) auto auto;
+  padding: 20px;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.prompt[open] {
+  display: grid;
+  gap: 12px;
+}
+
+.prompt::backdrop {
+  background: #0009;
+}
+
 .notice div {
   display: flex;
   gap: 12px;
@@ -685,6 +705,7 @@ main:has(.grid, .albums) {
 .empty,
 .error,
 .notice,
+.prompt,
 .menu:popover-open {
   animation: appear 200ms ease-out;
 }

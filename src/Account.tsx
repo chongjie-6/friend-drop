@@ -24,6 +24,20 @@ export default function Account({ me, onSignOut, onChange }: { me: Me; onSignOut
 }
 
 function Password({ me, onChange }: { me: Me; onChange: () => void }) {
+  return (
+    <section>
+      <h2>Password</h2>
+      <p>
+        {me.hasPassword
+          ? 'You can sign in with your email and password. Changing it signs you out on your other devices.'
+          : "Set one before going anywhere Google doesn't work, like China. You can then sign in with your email."}
+      </p>
+      <PasswordForm me={me} onSaved={onChange} />
+    </section>
+  )
+}
+
+export function PasswordForm({ me, onSaved }: { me: Me; onSaved: () => void }) {
   const [state, setState] = useState<'idle' | 'saving' | 'saved'>('idle')
   const [error, setError] = useState('')
 
@@ -37,7 +51,7 @@ function Password({ me, onChange }: { me: Me; onChange: () => void }) {
       await api('password', 'POST', { password })
       form.reset()
       setState('saved')
-      onChange()
+      onSaved()
     } catch (e) {
       setState('idle')
       setError(messageOf(e))
@@ -45,13 +59,7 @@ function Password({ me, onChange }: { me: Me; onChange: () => void }) {
   }
 
   return (
-    <section>
-      <h2>Password</h2>
-      <p>
-        {me.hasPassword
-          ? 'You can sign in with your email and password. Changing it signs you out on your other devices.'
-          : "Set one before going anywhere Google doesn't work, like China. You can then sign in with your email."}
-      </p>
+    <>
       <form onSubmit={save}>
         <input type="email" name="username" value={me.email} autoComplete="username" readOnly hidden />
         <input
@@ -69,7 +77,7 @@ function Password({ me, onChange }: { me: Me; onChange: () => void }) {
       </form>
       {state === 'saved' && <p role="status">Password saved.</p>}
       {error && <p className="error" role="alert">{error}</p>}
-    </section>
+    </>
   )
 }
 

@@ -24,7 +24,7 @@ async function signInWith(email: string, password: string, ip = `10.0.0.${++visi
 
 test('someone who joined with Google can set a password and use it without Google', async () => {
   const maya = await app.signIn('maya@example.com', { approved: true })
-  assert.partialDeepStrictEqual(await (await maya.send('me')).json(), { hasPassword: false })
+  assert.partialDeepStrictEqual(await (await maya.send('me')).json(), { hasPassword: false, canSetPassword: true })
   assert.equal((await signInWith('maya@example.com', 'correct horse')).status, 401)
 
   const password = await stretch('maya@example.com', 'correct horse')
@@ -68,6 +68,7 @@ test("a phone left unlocked, an unhashed password or a stranger can't set one", 
     .bind(new Date(Date.now() - 2 * 86_400_000).toISOString(), ana.id)
     .run()
   assert.equal((await ana.send('password', 'POST', { password })).status, 403)
+  assert.partialDeepStrictEqual(await (await ana.send('me')).json(), { canSetPassword: false }, 'so nobody types one in vain')
 
   const waiting = await app.signIn('waiting@example.com')
   assert.equal((await waiting.send('password', 'POST', { password })).status, 403)

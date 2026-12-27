@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { createAuthClient } from 'better-auth/client'
-import Account from './Account.tsx'
+import Account, { PasswordForm } from './Account.tsx'
 import Library from './Library.tsx'
 import { api, messageOf, useRoute, type Me } from './api.ts'
 import { stretch } from './password.ts'
@@ -9,9 +9,16 @@ import './App.css'
 
 const auth = createAuthClient()
 
+const signInWithGoogle = () =>
+  auth.signIn.social({ provider: 'google', callbackURL: '/', errorCallbackURL: '/' })
+
+const WEEK = 7 * 24 * 60 * 60 * 1000
+const ASKED = 'askedForPassword'
+
 export default function App() {
   const [me, setMe] = useState<Me | null>()
   const [error, setError] = useState('')
+  const [askLater, setAskLater] = useState(() => Date.now() - Number(localStorage.getItem(ASKED)) < WEEK)
   const route = useRoute()
   const uploads = useUploads()
 
@@ -60,14 +67,61 @@ export default function App() {
   if (route.has('account')) return <Account me={me} onSignOut={signOut} onChange={load} />
   const albumId = route.get('album')
   return (
-    <Library
-      key={albumId}
-      albumId={albumId}
-      openId={route.get('photo')}
-      me={me}
-      uploads={uploads}
-      onSessionChange={load}
-    />
+    <>
+      <Library
+        key={albumId}
+        albumId={albumId}
+        openId={route.get('photo')}
+        me={me}
+        uploads={uploads}
+        onSessionChange={load}
+      />
+      {!me.hasPassword && !askLater && !route.has('photo') && (
+        <PasswordPrompt
+          me={me}
+          onSaved={() => setMe({ ...me, hasPassword: true })}
+          onLater={() => {
+            localStorage.setItem(ASKED, String(Date.now()))
+            setAskLater(true)
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+function PasswordPrompt({ me, onSaved, onLater }: { me: Me; onSaved: () => void; onLater: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [error, setError] = useState('')
+  useLayoutEffect(() => dialog.current?.showModal(), [])
+
+  /** Keeps the current sign-in until Google confirms, or someone in China would be locked out. */
+  async function confirmWithGoogle() {
+    const { error } = await signInWithGoogle()
+    if (error) setError("Can't reach Google. You're still signed in, so you can try again another time.")
+  }
+
+  return (
+    <dialog ref={dialog} className="prompt" aria-labelledby="prompt" onClose={onLater}>
+      <h2 id="prompt">Set a password</h2>
+      <p>
+        You can then sign in with your email where Google doesn't work, like China. It signs you out on your other
+        devices.
+      </p>
+      {me.canSetPassword ? (
+        <PasswordForm me={me} onSaved={onSaved} />
+      ) : (
+        <>
+          <p>It's been a while, so sign in with Google again first.</p>
+          <button type="button" onClick={confirmWithGoogle}>
+            <GoogleLogo />
+            Continue with Google
+          </button>
+          {error && <p className="error" role="alert">{error}</p>}
+        </>
+      )}
+      <button type="button" className="quiet" onClick={onLater}>Not now</button>
+    </dialog>
   )
 }
 
@@ -102,7 +156,7 @@ function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
 
   async function signIn() {
     setPending(true)
-    const { error } = await auth.signIn.social({ provider: 'google', callbackURL: '/', errorCallbackURL: '/' })
+    const { error } = await signInWithGoogle()
     if (!error) return
     setPending(false)
     setError("Can't reach Google sign-in. Try again.")

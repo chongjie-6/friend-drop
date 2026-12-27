@@ -39,11 +39,14 @@ function getAuth(env: Env, origin: string) {
   return cached.auth
 }
 
+/** Setting a password takes a recent sign-in, so finding someone's phone unlocked isn't enough. */
+const canSetPassword = (session: { createdAt: Date }) => Date.now() - session.createdAt.getTime() <= DAY
+
 /** Adds or replaces a password, and signs the person out everywhere else. */
 async function setPassword(request: Request, env: Env, session: { id: string; userId: string; createdAt: Date }) {
   const body = await request.json<{ password?: unknown }>().catch(() => null)
   if (!isStretched(body?.password)) return error('That password could not be read. Try again.', 400)
-  if (Date.now() - session.createdAt.getTime() > DAY) {
+  if (!canSetPassword(session)) {
     return error('To keep your account safe, sign out and back in before setting a password.', 403)
   }
   const now = new Date().toISOString()
@@ -113,7 +116,16 @@ export default {
       const hasPassword = Boolean(
         await env.DB.prepare("select 1 from account where userId = ? and providerId = 'credential'").bind(user.id).first(),
       )
-      return Response.json({ id: user.id, name: user.name, email: user.email, isAdmin, approved, waiting, hasPassword })
+      return Response.json({
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        isAdmin,
+        approved,
+        waiting,
+        hasPassword,
+        canSetPassword: canSetPassword(session.session),
+      })
     }
 
     if (!approved) return error('Waiting for approval', 403)
