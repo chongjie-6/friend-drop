@@ -49,7 +49,7 @@ export default function App() {
       </Envelope>
     )
   }
-  if (me === undefined) return null
+  if (me === undefined) return <p className="empty late" role="status">Loading…</p>
   if (!me) return <SignIn onSignedIn={load} />
   if (!me.approved) {
     return (

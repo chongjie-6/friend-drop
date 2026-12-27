@@ -1,4 +1,4 @@
-import { api, ApiError, messageOf } from './api.ts'
+import { api, ApiError, messageOf, REPLY_TIME } from './api.ts'
 import { sendsView, THUMB_PIXELS, VIEW_PIXELS } from '../utils/view.ts'
 
 const TYPE_BY_EXTENSION: Record<string, string> = {
@@ -40,7 +40,7 @@ export function queueUp(files: File[], albumId: string | null, unsent: Upload[])
 }
 
 /** Uploads four files at a time, and sorts out which ones to try again from the ones the site won't take. */
-export async function uploadAll(uploads: Upload[], onProgress: () => void) {
+export async function uploadAll(uploads: Upload[], onProgress: () => void, cancelled = new AbortController().signal) {
   const queue = [...uploads]
   const unsent: Upload[] = []
   const refused: string[] = []
@@ -48,8 +48,12 @@ export async function uploadAll(uploads: Upload[], onProgress: () => void) {
   async function work() {
     for (let upload = queue.shift(); upload; upload = queue.shift()) {
       try {
-        if (!(await uploadOne(upload, onProgress))) duplicates++
+        if (!(await uploadOne(upload, onProgress, cancelled))) duplicates++
       } catch (error) {
+        if (cancelled.aborted) {
+          discard(upload)
+          continue
+        }
         if (isRefusal(error, upload)) {
           refused.push(`${upload.file.name}: ${messageOf(error)}`)
           discard(upload)
@@ -83,12 +87,13 @@ function startOver(upload: Upload) {
 }
 
 /** Resolves to false if this person had already added the file. */
-async function uploadOne(upload: Upload, onProgress: () => void) {
+async function uploadOne(upload: Upload, onProgress: () => void, cancelled: AbortSignal) {
   const { file, albumId, parts } = upload
   const type = typeOf(file)
   if (!upload.id) {
-    const started = await retry(() =>
-      api<{ id: string; partBytes?: number }>('media', 'POST', { name: file.name, type, size: file.size, albumId }),
+    const about = { name: file.name, type, size: file.size, albumId }
+    const started = await retry(cancelled, () =>
+      send<{ id: string; partBytes?: number }>(cancelled, 'media', 'POST', about),
     )
     if (!started.partBytes) return false
     Object.assign(upload, started)
@@ -100,7 +105,9 @@ async function uploadOne(upload: Upload, onProgress: () => void) {
       const start = index * upload.partBytes
       const chunk = file.slice(start, start + upload.partBytes)
       try {
-        parts[index] = await retry(() => inTurn(() => api(`media/${upload.id}/parts/${index + 1}`, 'PUT', chunk)))
+        parts[index] = await retry(cancelled, () =>
+          inTurn(() => send(cancelled, `media/${upload.id}/parts/${index + 1}`, 'PUT', chunk)),
+        )
       } catch (error) {
         missing.length = 0
         throw error
@@ -113,8 +120,8 @@ async function uploadOne(upload: Upload, onProgress: () => void) {
   const lanes = await Promise.allSettled(Array.from({ length: CHUNKS_AT_ONCE }, sendMissing))
   const failed = lanes.find((lane) => lane.status === 'rejected')
   if (failed) throw failed.reason
-  await retry(() => api(`media/${upload.id}/complete`, 'POST', parts))
-  await sendCopies(upload.id!, file, type).catch(() => {})
+  await retry(cancelled, () => send(cancelled, `media/${upload.id}/complete`, 'POST', parts))
+  await sendCopies(upload.id!, file, type, cancelled).catch(() => {})
   return true
 }
 
@@ -148,19 +155,40 @@ const isRefusal = (error: unknown, upload: Upload) =>
   isFinal(error) && !hasStatus(error, 401, 403) && !isLost(error, upload)
 
 /** Rides out about a minute without signal, waiting 1, 2, 4 and up to 32 seconds between tries. */
-async function retry<T>(run: () => Promise<T>): Promise<T> {
+async function retry<T>(cancelled: AbortSignal, run: () => Promise<T>): Promise<T> {
   for (let wait = 1000; ; wait *= 2) {
+    cancelled.throwIfAborted()
     try {
       return await run()
     } catch (error) {
-      if (isFinal(error) || wait > 32_000) throw error
-      await new Promise((resolve) => setTimeout(resolve, wait))
+      if (cancelled.aborted || isFinal(error) || wait > 32_000) throw error
+      await new Promise((resolve) => {
+        setTimeout(resolve, wait)
+        cancelled.addEventListener('abort', resolve, { once: true })
+      })
     }
   }
 }
 
+/** Slow and stuck look the same from here, so files get twice as long whenever one runs out of time. */
+let fileTime = 2 * 60_000
+const MAX_FILE_TIME = 30 * 60_000
+
+async function send<T>(cancelled: AbortSignal, path: string, method: string, body: unknown) {
+  const limit = body instanceof Blob ? fileTime : REPLY_TIME
+  const timeout = AbortSignal.timeout(limit)
+  // Browsers from before 2024 can't combine signals, so cancelling there waits for what's already on its way.
+  const signal = AbortSignal.any?.([cancelled, timeout]) ?? timeout
+  try {
+    return await api<T>(path, method, body, signal)
+  } catch (error) {
+    if (timeout.aborted) fileTime = Math.min(MAX_FILE_TIME, Math.max(fileTime, limit * 2))
+    throw error
+  }
+}
+
 /** Best effort: the Worker makes whatever this phone can't, except thumbnails of videos over 100 MB. */
-async function sendCopies(id: string, file: File, type: string) {
+async function sendCopies(id: string, file: File, type: string, cancelled: AbortSignal) {
   const url = URL.createObjectURL(file)
   try {
     const source = type.startsWith('video/') ? await loadFrame(url) : await loadImage(url)
@@ -170,10 +198,10 @@ async function sendCopies(id: string, file: File, type: string) {
         : [source.naturalWidth, source.naturalHeight]
     const side = Math.min(width, height)
     const thumb = await toJpeg(source, (width - side) / 2, (height - side) / 2, side, side, THUMB_PIXELS)
-    await retry(() => api(`media/${id}/thumb`, 'PUT', thumb))
+    await retry(cancelled, () => send(cancelled, `media/${id}/thumb`, 'PUT', thumb))
     if (sendsView({ type, size: file.size })) {
       const view = await toJpeg(source, 0, 0, width, height, VIEW_PIXELS)
-      await retry(() => api(`media/${id}/view`, 'PUT', view))
+      await retry(cancelled, () => send(cancelled, `media/${id}/view`, 'PUT', view))
     }
   } finally {
     URL.revokeObjectURL(url)

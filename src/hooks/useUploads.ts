@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { discard, queueUp, uploadAll, type Upload } from '../api/upload.ts'
 
 const NOTHING = { unsent: [] as Upload[], refused: [] as string[], duplicates: 0 }
@@ -9,6 +9,7 @@ export type Uploads = ReturnType<typeof useUploads>
 export function useUploads() {
   const [progress, setProgress] = useState<{ files: number; percent: number }>()
   const [result, setResult] = useState(NOTHING)
+  const running = useRef<AbortController>(null)
 
   async function run(uploads: Upload[]) {
     if (!uploads.length) return
@@ -19,7 +20,8 @@ export function useUploads() {
     }
     setResult(NOTHING)
     show()
-    setResult(await uploadAll(uploads, show))
+    running.current = new AbortController()
+    setResult(await uploadAll(uploads, show, running.current.signal))
     setProgress(undefined)
   }
 
@@ -28,7 +30,9 @@ export function useUploads() {
     result,
     add: (files: File[], albumId: string | null) => run(queueUp(files, albumId, result.unsent)),
     tryAgain: () => run(result.unsent),
+    /** Drops whatever hasn't been added yet. */
     dismiss() {
+      running.current?.abort()
       result.unsent.forEach(discard)
       setResult(NOTHING)
     },

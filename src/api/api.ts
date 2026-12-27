@@ -37,8 +37,16 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
-  const res = await fetch(`/api/${path}`, { method, body: body instanceof Blob ? body : JSON.stringify(body) })
+/** How long the site has to answer, in milliseconds. Files take as long as they take, so they set their own limit. */
+export const REPLY_TIME = 30_000
+
+export async function api<T>(
+  path: string,
+  method = 'GET',
+  body?: unknown,
+  signal = AbortSignal.timeout(REPLY_TIME),
+): Promise<T> {
+  const res = await fetch(`/api/${path}`, { method, body: body instanceof Blob ? body : JSON.stringify(body), signal })
   const data = await res.json().catch(() => null)
   if (!res.ok) throw new ApiError(data?.error ?? 'Something went wrong. Try again.', res.status)
   return data as T
