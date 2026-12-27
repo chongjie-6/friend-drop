@@ -1,0 +1,36 @@
+import { useState } from 'react'
+import { discard, queueUp, uploadAll, type Upload } from './upload.ts'
+
+const NOTHING = { unsent: [] as Upload[], refused: [] as string[], duplicates: 0 }
+
+export type Uploads = ReturnType<typeof useUploads>
+
+/** Belongs above the screens, so opening an album or your account doesn't lose track of an upload. */
+export function useUploads() {
+  const [progress, setProgress] = useState<{ files: number; percent: number }>()
+  const [result, setResult] = useState(NOTHING)
+
+  async function run(uploads: Upload[]) {
+    if (!uploads.length) return
+    const size = uploads.reduce((sum, { file }) => sum + file.size, 0)
+    const show = () => {
+      const sent = uploads.reduce((sum, upload) => sum + upload.sent, 0)
+      setProgress({ files: uploads.length, percent: Math.floor((sent / size) * 100) || 0 })
+    }
+    setResult(NOTHING)
+    show()
+    setResult(await uploadAll(uploads, show))
+    setProgress(undefined)
+  }
+
+  return {
+    progress,
+    result,
+    add: (files: File[], albumId: string | null) => run(queueUp(files, albumId, result.unsent)),
+    tryAgain: () => run(result.unsent),
+    dismiss() {
+      result.unsent.forEach(discard)
+      setResult(NOTHING)
+    },
+  }
+}

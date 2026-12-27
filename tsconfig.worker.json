@@ -5,5 +5,6 @@
     "lib": ["ES2024"],
     "types": ["./worker-configuration.d.ts", "node"]
   },
-  "include": ["worker", "test"]
+  "include": ["worker", "test"],
+  "exclude": ["test/upload.test.ts"]
 }

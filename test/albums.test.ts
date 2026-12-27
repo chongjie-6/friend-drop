@@ -13,8 +13,8 @@ test('friends group photos into albums, and deleting an album keeps its photos',
   const owner = await app.signIn('owner@example.com')
   const maya = await app.signIn('maya@example.com', { approved: true })
   const tom = await app.signIn('tom@example.com', { approved: true })
-  const addPhoto = async (albumId?: string) => {
-    const start = await maya.send('media', 'POST', { name: 'a.jpg', type: 'image/jpeg', size: 3, albumId })
+  const addPhoto = async (name: string, albumId?: string) => {
+    const start = await maya.send('media', 'POST', { name, type: 'image/jpeg', size: 3, albumId })
     const { id } = await read<Id>(start)
     const part = await (await maya.send(`media/${id}/parts/1`, 'PUT', new Uint8Array(3))).json()
     assert.equal((await maya.send(`media/${id}/complete`, 'POST', [part])).status, 200)
@@ -29,8 +29,8 @@ test('friends group photos into albums, and deleting an album keeps its photos',
   assert.equal((await maya.send('albums', 'POST', { name: 'x'.repeat(81) })).status, 400)
   const { id: beach } = await read<Id>(await maya.send('albums', 'POST', { name: ' Beach ' }))
 
-  const loose = await addPhoto()
-  const inBeach = await addPhoto(beach)
+  const loose = await addPhoto('a.jpg')
+  const inBeach = await addPhoto('b.jpg', beach)
   assert.deepEqual(await photosIn(), [loose, inBeach].sort())
   assert.deepEqual(await photosIn(beach), [inBeach])
   assert.deepEqual(await (await tom.send('albums')).json(), [

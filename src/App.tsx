@@ -4,6 +4,7 @@ import Account from './Account.tsx'
 import Library from './Library.tsx'
 import { api, messageOf, useRoute, type Me } from './api.ts'
 import { stretch } from './password.ts'
+import { useUploads } from './useUploads.ts'
 import './App.css'
 
 const auth = createAuthClient()
@@ -12,6 +13,7 @@ export default function App() {
   const [me, setMe] = useState<Me | null>()
   const [error, setError] = useState('')
   const route = useRoute()
+  const uploads = useUploads()
 
   const load = useCallback(
     () =>
@@ -29,6 +31,7 @@ export default function App() {
   }, [load])
 
   async function signOut() {
+    uploads.dismiss()
     await auth.signOut()
     location.hash = ''
     setMe(null)
@@ -56,7 +59,16 @@ export default function App() {
   }
   if (route.has('account')) return <Account me={me} onSignOut={signOut} onChange={load} />
   const albumId = route.get('album')
-  return <Library key={albumId} albumId={albumId} openId={route.get('photo')} me={me} onSessionChange={load} />
+  return (
+    <Library
+      key={albumId}
+      albumId={albumId}
+      openId={route.get('photo')}
+      me={me}
+      uploads={uploads}
+      onSessionChange={load}
+    />
+  )
 }
 
 function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {

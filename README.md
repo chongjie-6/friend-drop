@@ -50,6 +50,7 @@ Then open the site, sign in with your `ADMIN_EMAIL` account, and send friends th
 ## Limits
 
 - Uploads stop at 9.5 GB in total, just under R2's free 10 GB. To go higher, raise `STORAGE_BYTES` in `worker/media.ts`; Cloudflare bills storage past 10 GB.
+- If an upload loses its connection, **Try again** carries on from where it stopped, as long as the site stays open. If the phone closes it, pick the same files again: anything you'd already added is skipped.
 - Videos are stored and played as they were filmed. If a phone can't play a friend's video in the browser, saving it still works.
 - Big photos open as a lighter copy so they load quickly. **Save** always gets the original.
 - HEIC photos over 20 MB can't be converted by Cloudflare, so other phones only see them if the uploading phone could read them.
