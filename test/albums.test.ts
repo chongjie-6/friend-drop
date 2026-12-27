@@ -38,13 +38,6 @@ test('friends group photos into albums, and deleting an album keeps its photos',
     { id: beach, name: 'Beach', ownerId: maya.id, coverId: inBeach, chosenId: null },
   ])
 
-  assert.equal((await tom.send(`media/${loose}`, 'PATCH', { albumId: beach })).status, 404)
-  assert.equal((await maya.send(`media/${loose}`, 'PATCH', { albumId: 'nope' })).status, 404)
-  assert.equal((await maya.send(`media/${loose}`, 'PATCH', { albumId: beach })).status, 200)
-  assert.deepEqual(await photosIn(beach), [loose, inBeach].sort())
-  assert.equal((await maya.send(`media/${loose}`, 'PATCH', { albumId: null })).status, 200)
-  assert.deepEqual(await photosIn(beach), [inBeach])
-
   assert.equal((await tom.send(`albums/${beach}`, 'PATCH', { name: 'Mine' })).status, 404)
   assert.equal((await tom.send(`albums/${beach}`, 'DELETE')).status, 404)
   assert.equal((await maya.send(`albums/${beach}`, 'PATCH', { name: 'Bondi' })).status, 200)
@@ -57,7 +50,7 @@ test('friends group photos into albums, and deleting an album keeps its photos',
   assert.equal(gone.status, 404)
 })
 
-test('an album shows the cover its creator chose for as long as that photo is in it', async () => {
+test('an album shows the cover its creator chose until that photo is deleted', async () => {
   const omar = await app.signIn('omar@example.com', { approved: true })
   const nina = await app.signIn('nina@example.com', { approved: true })
   const { id: trip } = await read<Id>(await nina.send('albums', 'POST', { name: 'Trip' }))
@@ -70,7 +63,6 @@ test('an album shows the cover its creator chose for as long as that photo is in
 
   const loose = await addPhoto(nina, 'loose.jpg')
   const first = await addPhoto(nina, 'first.jpg', trip)
-  const second = await addPhoto(nina, 'second.jpg', trip)
   assert.equal(await choose(omar, first), 404, "only the album's creator or the admin")
   assert.equal(await choose(nina, loose), 404, 'has to be in the album')
   assert.equal(await choose(nina, { no: 1 }), 404)
@@ -82,9 +74,6 @@ test('an album shows the cover its creator chose for as long as that photo is in
   assert.equal((await nina.send(`albums/${trip}`, 'PATCH', { name: 'Road trip' })).status, 200)
   assert.partialDeepStrictEqual(await cover(), { name: 'Road trip', coverId: first })
 
-  await nina.send(`media/${first}`, 'PATCH', { albumId: null })
-  assert.partialDeepStrictEqual(await cover(), { coverId: newest }, 'moved out, so back to the newest')
-  assert.equal(await choose(nina, second), 200)
-  await nina.send(`media/${second}`, 'DELETE')
+  await nina.send(`media/${first}`, 'DELETE')
   assert.partialDeepStrictEqual(await cover(), { coverId: newest, chosenId: null }, 'deleted, so back to the newest')
 })

@@ -269,17 +269,6 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
           hrefOf={hrefOf}
           canEdit={canEdit}
           onClose={() => (openedHere.current ? history.back() : location.replace(`#${new URLSearchParams(inAlbum)}`))}
-          onMoved={(id, to) =>
-            setPage(
-              (page) =>
-                page && {
-                  ...page,
-                  items: page.items
-                    .map((item) => (item.id === id ? { ...item, albumId: to } : item))
-                    .filter((item) => !albumId || item.albumId === albumId),
-                },
-            )
-          }
           onCover={(id, to) =>
             setAlbums((albums) => albums?.map((album) => (album.id === to ? { ...album, coverId: id, chosenId: id } : album)))
           }
