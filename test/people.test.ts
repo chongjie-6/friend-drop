@@ -31,6 +31,33 @@ test('people wait until the owner approves them, and lose access when removed', 
   assert.equal((await friend.send('media')).status, 403)
 })
 
+test("files stay shut to signed-out visitors and to people who aren't approved", async () => {
+  const maya = await app.signIn('uploader@example.com', { approved: true })
+  const waiting = await app.signIn('waiting@example.com')
+  const { id } = await read<{ id: string }>(
+    await maya.send('media', 'POST', { name: 'a.jpg', type: 'image/jpeg', size: 3 }),
+  )
+  const part = await (await maya.send(`media/${id}/parts/1`, 'PUT', new Uint8Array(3))).json()
+  await maya.send(`media/${id}/complete`, 'POST', [part])
+  for (const copy of ['thumb', 'view']) {
+    await maya.send(`media/${id}/${copy}`, 'PUT', new Uint8Array(3), { 'content-type': 'image/jpeg' })
+  }
+
+  const { url } = await app.server.listen()
+  const selfApproval = await app.server.fetch('/api/auth/update-user', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: url.origin, cookie: waiting.cookie },
+    body: JSON.stringify({ approved: true }),
+  })
+  assert.equal(selfApproval.status, 400)
+  for (const file of ['original', 'original?download', 'thumb', 'view']) {
+    const path = `media/${id}/${file}`
+    assert.equal((await maya.send(path)).status, 200, file)
+    assert.equal((await waiting.send(path)).status, 403, file)
+    assert.equal((await app.server.fetch(`/api/${path}`)).status, 401, file)
+  }
+})
+
 test('nobody but the owner can see or approve people', async () => {
   const friend = await app.signIn('approved@example.com', { approved: true })
   const stranger = await app.signIn('stranger@example.com')
