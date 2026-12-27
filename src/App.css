@@ -20,6 +20,18 @@ button,
   cursor: pointer;
 }
 
+/* Pressing and holding a control does nothing, like in an app. Opened photos keep their save menu. */
+button,
+.button,
+.add,
+header,
+.albums,
+.grid {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
 button:disabled {
   opacity: 0.6;
 }
@@ -644,6 +656,7 @@ main:has(.grid) {
 @media (prefers-reduced-motion: no-preference) {
   :root {
     --from: scale(0.96);
+    -webkit-tap-highlight-color: transparent;
   }
 
   .envelope {
@@ -658,12 +671,13 @@ main:has(.grid) {
 
   button,
   .button,
+  header a,
   .grid a,
   .albums a {
     transition: scale 120ms ease-out;
   }
 
-  :is(button, .button, .add, .grid a, .albums a):active {
+  :is(button, .button, .add, header a, .grid a, .albums a):active {
     scale: 0.97;
   }
 

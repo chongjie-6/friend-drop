@@ -25,6 +25,11 @@
   }
 }
 
+/* Stops pinch and double-tap zoom. The browser's own zoom and text size still work, as WCAG 1.4.4 needs. */
+html {
+  touch-action: pan-x pan-y;
+}
+
 *,
 ::before,
 ::after {

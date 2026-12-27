@@ -4,6 +4,10 @@ A private, non-commercial site for a group of friends to share photos and videos
 
 It runs on Cloudflare's free plan: a Worker for the site and API, D1 for the database, R2 for the files and Images for converting HEIC photos.
 
+## Put it on a Home Screen
+
+It then opens full screen, like an app. On an iPhone, open the site in Safari, tap **Share**, then **Add to Home Screen**. On Android, open it in Chrome, tap **⋮**, then **Add to Home screen**. iPhones keep the Home Screen version separate from Safari, so you'll need to sign in once more there.
+
 ## Set up Google sign-in
 
 1. In the [Google Cloud console](https://console.cloud.google.com/), create a project and open **Google Auth Platform**. Fill in the app name and contact email, and choose **External** as the audience.
