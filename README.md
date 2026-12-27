@@ -9,6 +9,7 @@ It runs on Cloudflare's free plan: a Worker for the site and API, D1 for the dat
 1. In the [Google Cloud console](https://console.cloud.google.com/), create a project and open **Google Auth Platform**. Fill in the app name and contact email, and choose **External** as the audience.
 2. Under **Clients**, create a **Web application** client with these redirect URIs:
    - `http://localhost:5173/api/auth/callback/google`
+   - `https://photos.openhabits.app/api/auth/callback/google`
    - `https://friend-drop.<your-subdomain>.workers.dev/api/auth/callback/google`
 3. Under **Audience**, publish the app. Until you do, only the test users you list there can sign in.
 4. Copy `.env.example` to `.env` and fill it in. `ADMIN_EMAIL` is the Google account that approves everyone else.
@@ -37,6 +38,8 @@ npm run deploy -- --secrets-file .env
 ```
 
 After that, `npm run deploy` is enough. It builds the site, updates the live database and publishes the Worker.
+
+The site answers on `photos.openhabits.app` as well as `workers.dev`, which China blocks. To use a different domain, change `routes` in `wrangler.jsonc`; the domain has to be in the same Cloudflare account.
 
 Then open the site, sign in with your `ADMIN_EMAIL` account, and send friends the link. They'll appear under **Account** for you to approve.
 
