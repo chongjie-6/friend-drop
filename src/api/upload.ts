@@ -50,10 +50,11 @@ export async function uploadAll(uploads: Upload[], onProgress: () => void) {
       try {
         if (!(await uploadOne(upload, onProgress))) duplicates++
       } catch (error) {
-        if (isRefusal(error)) {
+        if (isRefusal(error, upload)) {
           refused.push(`${upload.file.name}: ${messageOf(error)}`)
           discard(upload)
         } else {
+          if (isLost(error, upload)) startOver(upload)
           unsent.push(upload)
           // Without a connection the rest would only fail too, a minute at a time.
           if (!(error instanceof ApiError)) unsent.unshift(...queue.splice(0))
@@ -74,6 +75,11 @@ export async function uploadAll(uploads: Upload[], onProgress: () => void) {
 /** Frees the space a half-finished upload was holding. */
 export function discard({ id }: Upload) {
   if (id) api(`media/${id}`, 'DELETE').catch(() => {})
+}
+
+function startOver(upload: Upload) {
+  discard(upload)
+  Object.assign(upload, { id: undefined, parts: [], sent: 0 })
 }
 
 /** Resolves to false if this person had already added the file. */
@@ -129,7 +135,17 @@ async function inTurn<T>(send: () => Promise<T>) {
   }
 }
 
-const isRefusal = (error: unknown) => error instanceof ApiError && (error.status < 500 || error.status === 507)
+const hasStatus = (error: unknown, ...statuses: number[]) => error instanceof ApiError && statuses.includes(error.status)
+
+/** Sending the same thing again straight away would only get the same reply. */
+const isFinal = (error: unknown) => error instanceof ApiError && (error.status < 500 || error.status === 507)
+
+/** The site no longer has what was sent, or couldn't put it together. */
+const isLost = (error: unknown, { id }: Upload) => id !== undefined && hasStatus(error, 404, 409)
+
+/** The site won't take this file. Being signed out or losing the upload says nothing about the file itself. */
+const isRefusal = (error: unknown, upload: Upload) =>
+  isFinal(error) && !hasStatus(error, 401, 403) && !isLost(error, upload)
 
 /** Rides out about a minute without signal, waiting 1, 2, 4 and up to 32 seconds between tries. */
 async function retry<T>(run: () => Promise<T>): Promise<T> {
@@ -137,7 +153,7 @@ async function retry<T>(run: () => Promise<T>): Promise<T> {
     try {
       return await run()
     } catch (error) {
-      if (isRefusal(error) || wait > 32_000) throw error
+      if (isFinal(error) || wait > 32_000) throw error
       await new Promise((resolve) => setTimeout(resolve, wait))
     }
   }
