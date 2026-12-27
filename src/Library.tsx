@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type Ref } from 'react'
 import { flushSync } from 'react-dom'
 import { api, ApiError, messageOf, type Album, type Me, type Media, type Page } from './api.ts'
-import { nextBatch, SHARE_LIMIT } from './batch.ts'
+import { deleteAll, nextBatch, SHARE_LIMIT } from './batch.ts'
 import Dots from './Dots.tsx'
 import { download, fetchFile, share, usesShareSheet } from './save.ts'
 import type { Uploads } from './useUploads.ts'
@@ -29,6 +29,7 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
   const [page, setPage] = useState<Page>()
   const [error, setError] = useState('')
   const [selected, setSelected] = useState<Set<string>>()
+  const [savingAll, setSavingAll] = useState(false)
   const [finding, setFinding] = useState(false)
   const options = useRef<HTMLButtonElement>(null)
   const picker = useRef<HTMLInputElement>(null)
@@ -94,6 +95,7 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
     let { items, next } = page
     const pick = (items: Media[]) => new Set(items.filter((item) => !onlyNew || isNew(item)).map((item) => item.id))
     setSelected(pick(items))
+    setSavingAll(onlyNew)
     setFinding(true)
     try {
       while (next) {
@@ -117,6 +119,11 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
     })
   }
 
+  function startSelecting() {
+    setSavingAll(false)
+    setSelected(new Set())
+  }
+
   function stopSelecting() {
     flushSync(() => setSelected(undefined))
     options.current?.focus()
@@ -127,14 +134,25 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
     setPage((page) => page && { ...page, items: page.items.map((item) => (ids.has(item.id) ? { ...item, saved: true } : item)) })
   }
 
+  function deselect(items: Media[]) {
+    setSelected((selected) => {
+      const left = new Set(selected)
+      items.forEach((item) => left.delete(item.id))
+      return left.size ? left : undefined
+    })
+  }
+
   function onSaved(saved: Media[]) {
     setError('')
     markSaved(saved)
-    setSelected((selected) => {
-      const left = new Set(selected)
-      saved.forEach((item) => left.delete(item.id))
-      return left.size ? left : undefined
-    })
+    deselect(saved)
+  }
+
+  function onDeleted(deleted: Media[]) {
+    const ids = new Set(deleted.map((item) => item.id))
+    setError('')
+    setPage((page) => page && { ...page, items: page.items.filter((item) => !ids.has(item.id)) })
+    deselect(deleted)
   }
 
   async function changeAlbums(change: () => Promise<unknown>) {
@@ -192,7 +210,7 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
               <div className="menu" id="menu" popover="auto">
                 {hasItems && (
                   <>
-                    <button type="button" onClick={() => setSelected(new Set())}>Select photos</button>
+                    <button type="button" onClick={startSelecting}>Select photos</button>
                     <button type="button" onClick={() => selectAll(true)}>Save all</button>
                   </>
                 )}
@@ -224,7 +242,7 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
           </ul>
         )}
         {error && <p className="error" role="alert">{error}</p>}
-        {page?.items.length === 0 && (
+        {page?.items.length === 0 && !page.next && (
           <p className="empty">
             {deleted
               ? 'This album was deleted. Its photos and videos are still in All photos.'
@@ -272,17 +290,19 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
           onCover={(id, to) =>
             setAlbums((albums) => albums?.map((album) => (album.id === to ? { ...album, coverId: id, chosenId: id } : album)))
           }
-          onDeleted={(id) => setPage((page) => page && { ...page, items: page.items.filter((item) => item.id !== id) })}
+          onDeleted={onDeleted}
           onSaved={markSaved}
           onNearEnd={loadMore}
         />
       )}
       {selected && (
-        <SaveButton
+        <SelectionBar
           items={chosen}
-          hint={nothingNew ? 'Nothing new to save here' : 'Tap photos to select them'}
+          canEdit={canEdit}
+          hint={savingAll && nothingNew ? 'Nothing new to save here' : 'Tap photos to select them'}
           finding={finding}
           onSaved={onSaved}
+          onDeleted={onDeleted}
           onError={setError}
         />
       )}
@@ -349,22 +369,25 @@ const idsOf = (items: Media[]) => items.map((item) => item.id).join()
 /** Browsers drop downloads that start all at once. */
 const DOWNLOAD_GAP = 300
 
-type SaveProps = {
+type SelectionProps = {
   items: Media[]
+  canEdit: (item: Media) => boolean
   hint: string
   finding: boolean
   onSaved: (items: Media[]) => void
+  onDeleted: (items: Media[]) => void
   onError: (message: string) => void
 }
 
-function SaveButton({ items, hint, finding, onSaved, onError }: SaveProps) {
-  const [progress, setProgress] = useState<{ done: number; of: number }>()
+function SelectionBar({ items, canEdit, hint, finding, onSaved, onDeleted, onError }: SelectionProps) {
+  const [progress, setProgress] = useState<{ done: number; of: number; deleting?: boolean }>()
   const [ready, setReady] = useState<{ ids: string; files: File[] }>()
   const stop = useRef<AbortController>(null)
   useEffect(() => () => stop.current?.abort(), [])
 
   const batch = usesShareSheet ? nextBatch(items) : items
   const files = ready?.ids === idsOf(batch) ? ready.files : undefined
+  const deletable = items.filter(canEdit)
 
   async function downloadAll(signal: AbortSignal) {
     for (const [done, item] of items.entries()) {
@@ -420,23 +443,59 @@ function SaveButton({ items, hint, finding, onSaved, onError }: SaveProps) {
     setProgress(undefined)
   }
 
+  async function remove() {
+    const of = deletable.length
+    const rest = of < items.length ? ' Anything other people added will stay.' : ''
+    if (!confirm(`Delete ${countOf(of)} for everyone? This can't be undone.${rest}`)) return
+    stop.current = new AbortController()
+    const { signal } = stop.current
+    let done = 0
+    setProgress({ done, of, deleting: true })
+    try {
+      await deleteAll(deletable, signal, (deleted) => {
+        done += deleted.length
+        setProgress({ done, of, deleting: true })
+        onDeleted(deleted)
+      })
+    } catch (e) {
+      if (!signal.aborted) onError(messageOf(e))
+    }
+    setProgress(undefined)
+  }
+
   let label = `Save ${countOf(items.length)}, ${sizeOf(items.reduce((sum, item) => sum + item.size, 0))}`
   if (!items.length) label = hint
   if (files) label = batch.length < items.length ? `Tap to save ${batch.length} of ${items.length}` : 'Ready, tap to save'
   if (finding) label = 'Finding everything…'
   if (progress) label = `${usesShareSheet ? 'Getting ready' : 'Saving'}, ${progress.done + 1} of ${progress.of}`
+  if (progress?.deleting) label = `Deleting ${countOf(progress.of)}`
 
   return (
-    <button
-      type="button"
-      className="add"
-      style={fill(progress ? (progress.done / progress.of) * 100 : 100)}
-      aria-busy={!!progress}
-      disabled={!items.length || finding}
-      onClick={save}
-    >
-      <span role="status">{label}</span>
-    </button>
+    <div className="selection">
+      <button
+        type="button"
+        className="add"
+        style={fill(progress ? (progress.done / progress.of) * 100 : 100)}
+        aria-busy={!!progress}
+        disabled={!items.length || finding}
+        onClick={save}
+      >
+        <span role="status">{label}</span>
+      </button>
+      {deletable.length > 0 && (
+        <button
+          type="button"
+          className="danger"
+          aria-label={`Delete ${countOf(deletable.length)}`}
+          disabled={finding || !!progress}
+          onClick={remove}
+        >
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" />
+          </svg>
+        </button>
+      )}
+    </div>
   )
 }
 
