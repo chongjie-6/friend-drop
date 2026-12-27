@@ -72,7 +72,7 @@ export async function handleMedia(request: Request, url: URL, env: Env, ctx: Exe
     }
   }
   if (id === 'saved' && request.method === 'POST') return receiveSaved(request, env, viewer)
-  if (route === 'GET original') return serveOriginal(request, url, env, viewer, id)
+  if (route === 'GET original') return serveOriginal(request, url, env, ctx, viewer, id)
   if (request.method === 'GET' && isCopy(action)) return serveCopy(request, url, env, id, action)
 
   const media = await env.DB.prepare('select * from media where id = ?').bind(id).first<Media>()
@@ -219,10 +219,23 @@ async function saveCopy(env: Env, id: string, copy: Copy, image: ArrayBuffer, co
   if (!meta.changes) await env.BUCKET.delete(copyKey(id, copy))
 }
 
-async function serveOriginal(request: Request, url: URL, env: Env, viewer: Viewer, id: string) {
+/** Marks a download as saved once its last byte has gone, since a dropped connection leaves nothing usable. */
+async function serveOriginal(
+  request: Request,
+  url: URL,
+  env: Env,
+  ctx: ExecutionContext,
+  viewer: Viewer,
+  id: string,
+) {
   const file = await serve(request, url, env, originalKey(id))
-  if (file.ok && url.searchParams.has('download')) await markSaved(env, viewer, [id])
-  return file
+  const [, last, size] = file.headers.get('content-range')?.match(/-(\d+)\/(\d+)$/) ?? []
+  const reachesEnd = !last || Number(last) === Number(size) - 1
+  if (!file.ok || !file.body || !url.searchParams.has('download') || !reachesEnd) return file
+
+  const { readable, writable } = new FixedLengthStream(Number(file.headers.get('content-length')))
+  ctx.waitUntil(file.body.pipeTo(writable).then(() => markSaved(env, viewer, [id]), () => {}))
+  return new Response(readable, file)
 }
 
 /** Serves a copy, first making it if that hasn't happened yet. */
@@ -284,14 +297,19 @@ async function serve(request: Request, url: URL, env: Env, key: string) {
   const range = from
     ? { offset: Number(from), length: to ? Number(to) - Number(from) + 1 : undefined }
     : { suffix: Number(to) }
+  const startIn = (size: number) => (from ? Number(from) : Math.max(0, size - Number(to)))
+  const isOutside = (size: number) =>
+    ranged !== undefined && (startIn(size) >= size || (from !== '' && to !== '' && Number(to) < Number(from)))
   const object = await env.BUCKET.get(key, { range: ranged ? range : undefined, onlyIf: request.headers }).catch(
-    () => null,
+    async (e) => {
+      // R2 fails the same way for a range outside the file as when it's having trouble.
+      const file = await env.BUCKET.head(key)
+      if (file && isOutside(file.size)) return file
+      throw e
+    },
   )
-  const start = from ? Number(from) : Math.max(0, (object?.size ?? 0) - Number(to))
-  if (!object || (ranged && start >= object.size)) {
-    const exists = object ?? (ranged && (await env.BUCKET.head(key)))
-    return exists ? error("That part of the file doesn't exist", 416) : error('Not found', 404)
-  }
+  if (!object) return error('Not found', 404)
+  if (isOutside(object.size)) return error("That part of the file doesn't exist", 416)
 
   const isDownload = url.searchParams.has('download')
   const headers = new Headers({
@@ -304,9 +322,11 @@ async function serve(request: Request, url: URL, env: Env, key: string) {
   object.writeHttpMetadata(headers)
   if (!isDownload) headers.delete('content-disposition')
   if (!('body' in object)) return new Response(null, { status: 304, headers })
+  const start = ranged ? startIn(object.size) : 0
+  const end = from && to ? Math.min(Number(to), object.size - 1) : object.size - 1
+  headers.set('content-length', String(end - start + 1))
   if (!ranged) return new Response(object.body, { headers })
 
-  const end = from && to ? Math.min(Number(to), object.size - 1) : object.size - 1
   headers.set('content-range', `bytes ${start}-${end}/${object.size}`)
   return new Response(object.body, { status: 206, headers })
 }

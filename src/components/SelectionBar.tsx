@@ -5,6 +5,8 @@ import { deleteAll, nextBatch, SHARE_LIMIT } from '../utils/batch.ts'
 import { countOf, fill, sizeOf } from '../utils/format.ts'
 import { download, fetchFile, share, usesShareSheet } from '../utils/save.ts'
 
+type Loaded = { item: Media; file: File }[]
+
 const idsOf = (items: Media[]) => items.map((item) => item.id).join()
 
 /** Browsers drop downloads that start all at once. */
@@ -22,12 +24,12 @@ type Props = {
 
 export default function SelectionBar({ items, canEdit, hint, finding, onSaved, onDeleted, onError }: Props) {
   const [progress, setProgress] = useState<{ done: number; of: number; deleting?: boolean }>()
-  const [ready, setReady] = useState<{ ids: string; files: File[] }>()
+  const [ready, setReady] = useState<{ ids: string; loaded: Loaded }>()
   const stop = useRef<AbortController>(null)
   useEffect(() => () => stop.current?.abort(), [])
 
   const batch = usesShareSheet ? nextBatch(items) : items
-  const files = ready?.ids === idsOf(batch) ? ready.files : undefined
+  const waiting = ready?.ids === idsOf(batch) ? ready.loaded : undefined
   const deletable = items.filter(canEdit)
 
   async function downloadAll(signal: AbortSignal) {
@@ -42,9 +44,10 @@ export default function SelectionBar({ items, canEdit, hint, finding, onSaved, o
 
   /** Each share sheet needs its own tap, so files that are refused one stay ready for the next. */
   async function shareAll(signal: AbortSignal) {
-    let loaded = files
+    let loaded = waiting
     for (let left = items; left.length; ) {
       const batch = nextBatch(left)
+      let saved = batch
       if (batch[0].size > SHARE_LIMIT) {
         download(batch[0])
       } else {
@@ -53,16 +56,19 @@ export default function SelectionBar({ items, canEdit, hint, finding, onSaved, o
           for (const [done, item] of batch.entries()) {
             setProgress({ done, of: batch.length })
             const file = await fetchFile(item, signal)
-            if (file) loaded.push(file)
+            if (file) loaded.push({ item, file })
           }
         }
-        if (loaded.length && !(await share(batch, loaded))) {
-          return setReady({ ids: idsOf(batch), files: loaded })
+        saved = loaded.map(({ item }) => item)
+        if (loaded.length && !(await share(saved, loaded.map(({ file }) => file)))) {
+          return setReady({ ids: idsOf(batch), loaded })
         }
         loaded = undefined
       }
       if (signal.aborted) return
-      onSaved(batch)
+      onSaved(saved)
+      const gone = batch.filter((item) => !saved.includes(item))
+      if (gone.length) onDeleted(gone)
       left = left.slice(batch.length)
     }
   }
@@ -103,7 +109,7 @@ export default function SelectionBar({ items, canEdit, hint, finding, onSaved, o
 
   let label = `Save ${countOf(items.length)}, ${sizeOf(items.reduce((sum, item) => sum + item.size, 0))}`
   if (!items.length) label = hint
-  if (files) label = batch.length < items.length ? `Tap to save ${batch.length} of ${items.length}` : 'Ready, tap to save'
+  if (waiting) label = batch.length < items.length ? `Tap to save ${batch.length} of ${items.length}` : 'Ready, tap to save'
   if (finding) label = 'Finding everything…'
   if (progress) label = `${usesShareSheet ? 'Getting ready' : 'Saving'}, ${progress.done + 1} of ${progress.of}`
   if (progress?.deleting) label = `Deleting ${countOf(progress.of)}`
