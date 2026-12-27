@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { createAuthClient } from 'better-auth/client'
 import Account from './Account.tsx'
 import Library from './Library.tsx'
 import { api, messageOf, useRoute, type Me } from './api.ts'
+import { stretch } from './password.ts'
 import './App.css'
 
 const auth = createAuthClient()
@@ -41,7 +42,7 @@ export default function App() {
     )
   }
   if (me === undefined) return null
-  if (!me) return <SignIn />
+  if (!me) return <SignIn onSignedIn={load} />
   if (!me.approved) {
     return (
       <Envelope
@@ -58,11 +59,34 @@ export default function App() {
   return <Library key={albumId} albumId={albumId} me={me} onSessionChange={load} />
 }
 
-function SignIn() {
+function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
   const [error, setError] = useState(
     new URLSearchParams(location.search).has('error') ? "Google sign-in didn't finish. Try again." : '',
   )
   const [pending, setPending] = useState(false)
+  const [withPassword, setWithPassword] = useState(false)
+
+  async function signInWithPassword(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const form = new FormData(e.currentTarget)
+    const email = String(form.get('email')).trim()
+    setPending(true)
+    try {
+      const { error } = await auth.signIn.email({ email, password: await stretch(email, String(form.get('password'))) })
+      if (!error) return await onSignedIn()
+      setError(
+        error.status === 429
+          ? 'Too many tries. Wait a minute, then try again.'
+          : error.status === 401
+            ? "That email and password don't match. You can only use a password after setting one on your Account page."
+            : "Couldn't sign in. Try again.",
+      )
+    } catch {
+      setError("Can't connect. Check your internet and try again.")
+    } finally {
+      setPending(false)
+    }
+  }
 
   async function signIn() {
     setPending(true)
@@ -75,9 +99,34 @@ function SignIn() {
   return (
     <Envelope title="Shared photos" text="One place for everyone's photos and videos, whatever phone they're on.">
       {error && <p className="error" role="alert">{error}</p>}
-      <button type="button" disabled={pending} onClick={signIn}>
-        <GoogleLogo />
-        Continue with Google
+      {withPassword ? (
+        <form onSubmit={signInWithPassword}>
+          <input name="email" type="email" aria-label="Email" placeholder="Email" autoComplete="username" required />
+          <input
+            name="password"
+            type="password"
+            aria-label="Password"
+            placeholder="Password"
+            autoComplete="current-password"
+            required
+          />
+          <button disabled={pending}>{pending ? 'Signing in…' : 'Sign in'}</button>
+        </form>
+      ) : (
+        <button type="button" disabled={pending} onClick={signIn}>
+          <GoogleLogo />
+          Continue with Google
+        </button>
+      )}
+      <button
+        type="button"
+        className="quiet"
+        onClick={() => {
+          setWithPassword(!withPassword)
+          setError('')
+        }}
+      >
+        {withPassword ? 'Use Google instead' : 'Use a password instead'}
       </button>
     </Envelope>
   )

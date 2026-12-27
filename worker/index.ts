@@ -2,6 +2,7 @@ import { betterAuth } from 'better-auth'
 import { handleAlbums } from './albums.ts'
 import { error } from './http.ts'
 import { handleMedia, STORAGE_BYTES } from './media.ts'
+import { hash, isStretched, verify } from './password.ts'
 
 const createAuth = (env: Env, origin: string) =>
   betterAuth({
@@ -19,8 +20,15 @@ const createAuth = (env: Env, origin: string) =>
       additionalFields: { approved: { type: 'boolean', input: false, defaultValue: false } },
     },
     // Migrations run before every deploy, so inspecting the database on each cold start is wasted CPU.
-    advanced: { database: { validateSchema: false } },
+    advanced: {
+      database: { validateSchema: false },
+      ipAddress: { ipAddressHeaders: ['cf-connecting-ip'] },
+    },
+    emailAndPassword: { enabled: true, disableSignUp: true, password: { hash, verify } },
+    rateLimit: { enabled: true, storage: 'database', customRules: { '/sign-in/email': { window: 60, max: 5 } } },
   })
+
+const DAY = 24 * 60 * 60 * 1000
 
 let cached: { origin: string; auth: ReturnType<typeof createAuth> } | undefined
 
@@ -28,6 +36,25 @@ let cached: { origin: string; auth: ReturnType<typeof createAuth> } | undefined
 function getAuth(env: Env, origin: string) {
   if (cached?.origin !== origin) cached = { origin, auth: createAuth(env, origin) }
   return cached.auth
+}
+
+/** Adds or replaces a password, and signs the person out everywhere else. */
+async function setPassword(request: Request, env: Env, session: { id: string; userId: string; createdAt: Date }) {
+  const body = await request.json<{ password?: unknown }>().catch(() => null)
+  if (!isStretched(body?.password)) return error('That password could not be read. Try again.', 400)
+  if (Date.now() - session.createdAt.getTime() > DAY) {
+    return error('To keep your account safe, sign out and back in before setting a password.', 403)
+  }
+  const now = new Date().toISOString()
+  await env.DB.batch([
+    env.DB.prepare("delete from account where userId = ? and providerId = 'credential'").bind(session.userId),
+    env.DB.prepare(
+      `insert into account (id, accountId, providerId, userId, password, createdAt, updatedAt)
+       values (?, ?, 'credential', ?, ?, ?, ?)`,
+    ).bind(crypto.randomUUID(), session.userId, session.userId, await hash(body.password), now, now),
+    env.DB.prepare('delete from session where userId = ? and id <> ?').bind(session.userId, session.id),
+  ])
+  return Response.json({ hasPassword: true })
 }
 
 async function handlePeople(request: Request, path: string, env: Env) {
@@ -82,7 +109,10 @@ export default {
             .bind(env.ADMIN_EMAIL)
             .first<number>('n')
         : 0
-      return Response.json({ id: user.id, name: user.name, email: user.email, isAdmin, approved, waiting })
+      const hasPassword = Boolean(
+        await env.DB.prepare("select 1 from account where userId = ? and providerId = 'credential'").bind(user.id).first(),
+      )
+      return Response.json({ id: user.id, name: user.name, email: user.email, isAdmin, approved, waiting, hasPassword })
     }
 
     if (!approved) return error('Waiting for approval', 403)
@@ -90,6 +120,7 @@ export default {
       return isAdmin ? handlePeople(request, path, env) : error('Not found', 404)
     }
 
+    if (path === '/api/password' && request.method === 'POST') return setPassword(request, env, session.session)
     if (path === '/api/storage' && request.method === 'GET') {
       const used = await env.DB.prepare('select bytes from storage').first<number>('bytes')
       return Response.json({ used, limit: STORAGE_BYTES })

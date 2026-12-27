@@ -7,6 +7,7 @@ export type Me = {
   isAdmin: boolean
   approved: boolean
   waiting: number
+  hasPassword: boolean
 }
 
 export type Person = { id: string; name: string; email: string; approved: boolean }

@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { api, messageOf, type Me, type Person } from './api.ts'
+import { MIN_PASSWORD, stretch } from './password.ts'
 
 export default function Account({ me, onSignOut, onChange }: { me: Me; onSignOut: () => void; onChange: () => void }) {
   return (
@@ -14,10 +15,61 @@ export default function Account({ me, onSignOut, onChange }: { me: Me; onSignOut
           <p>{me.email}</p>
           <button type="button" className="quiet" onClick={onSignOut}>Sign out</button>
         </section>
+        <Password me={me} onChange={onChange} />
         <Storage />
         {me.isAdmin && <People onChange={onChange} />}
       </main>
     </>
+  )
+}
+
+function Password({ me, onChange }: { me: Me; onChange: () => void }) {
+  const [state, setState] = useState<'idle' | 'saving' | 'saved'>('idle')
+  const [error, setError] = useState('')
+
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    const form = e.currentTarget
+    setState('saving')
+    setError('')
+    try {
+      const password = await stretch(me.email, String(new FormData(form).get('password')))
+      await api('password', 'POST', { password })
+      form.reset()
+      setState('saved')
+      onChange()
+    } catch (e) {
+      setState('idle')
+      setError(messageOf(e))
+    }
+  }
+
+  return (
+    <section>
+      <h2>Password</h2>
+      <p>
+        {me.hasPassword
+          ? 'You can sign in with your email and password. Changing it signs you out on your other devices.'
+          : "Set one before going anywhere Google doesn't work, like China. You can then sign in with your email."}
+      </p>
+      <form onSubmit={save}>
+        <input type="email" name="username" value={me.email} autoComplete="username" readOnly hidden />
+        <input
+          name="password"
+          type="password"
+          aria-label="New password"
+          placeholder={`New password, at least ${MIN_PASSWORD} characters`}
+          minLength={MIN_PASSWORD}
+          autoComplete="new-password"
+          required
+        />
+        <button disabled={state === 'saving'}>
+          {state === 'saving' ? 'Saving…' : me.hasPassword ? 'Change password' : 'Set password'}
+        </button>
+      </form>
+      {state === 'saved' && <p role="status">Password saved.</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+    </section>
   )
 }
 
