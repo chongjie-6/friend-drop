@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { api, messageOf, replaceRoute, type Album, type Media } from './api.ts'
-import { SHARE_LIMIT } from './batch.ts'
+import { deleteItem, SHARE_LIMIT } from './batch.ts'
 import Dots from './Dots.tsx'
 import { fetchFile, originalOf, share, usesShareSheet } from './save.ts'
 import { hasView } from './view.ts'
@@ -151,7 +151,7 @@ export default function Viewer(props: Props) {
   async function remove() {
     if (!confirm("Delete this for everyone? This can't be undone.")) return
     try {
-      await api(`media/${item.id}`, 'DELETE')
+      await deleteItem(item)
       stepAside()
       onDeleted([item])
     } catch (e) {
@@ -228,6 +228,8 @@ type SaveProps = { item: Media; onSaved: () => void; onError: (message: string) 
 
 function Save({ item, onSaved, onError }: SaveProps) {
   const [state, setState] = useState<'idle' | 'loading' | File>('idle')
+  const stop = useRef<AbortController>(null)
+  useEffect(() => () => stop.current?.abort(), [])
 
   const label = item.saved ? 'Save again' : 'Save'
   if (!usesShareSheet || item.size > SHARE_LIMIT) {
@@ -235,22 +237,23 @@ function Save({ item, onSaved, onError }: SaveProps) {
   }
 
   async function save() {
-    let file = state instanceof File ? state : undefined
+    stop.current = new AbortController()
+    const { signal } = stop.current
+    let file = state instanceof File ? state : null
     try {
       if (!file) {
         setState('loading')
-        file = (await fetchFile(item)) ?? undefined
+        file = await fetchFile(item, signal)
         if (!file) throw new Error('Deleted')
       }
-      await share([item], [file])
+      // iOS forgets the tap if loading takes too long, so the file waits for a second one.
+      if (!(await share([item], [file]))) return setState(file)
       onSaved()
       setState('idle')
-    } catch (e) {
-      const name = e instanceof DOMException ? e.name : ''
-      // iOS forgets the tap if loading takes too long, so keep the file ready for a second one.
-      if (name === 'NotAllowedError' && file) return setState(file)
+    } catch {
+      if (signal.aborted) return
       setState('idle')
-      if (name !== 'AbortError') onError("Couldn't save this one. Check your connection and try again.")
+      onError("Couldn't save this one. Check your connection and try again.")
     }
   }
 

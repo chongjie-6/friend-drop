@@ -415,10 +415,7 @@ function SelectionBar({ items, canEdit, hint, finding, onSaved, onDeleted, onErr
             if (file) loaded.push(file)
           }
         }
-        try {
-          if (loaded.length) await share(batch, loaded)
-        } catch (e) {
-          if (!(e instanceof DOMException && /^(NotAllowed|Abort)Error$/.test(e.name))) throw e
+        if (loaded.length && !(await share(batch, loaded))) {
           return setReady({ ids: idsOf(batch), files: loaded })
         }
         loaded = undefined

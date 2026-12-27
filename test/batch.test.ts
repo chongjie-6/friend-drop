@@ -1,7 +1,9 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict'
 import { mock, test } from 'node:test'
-import { deleteAll, nextBatch, SHARE_LIMIT } from '../src/batch.ts'
+import type { Media } from '../src/api.ts'
+import { deleteAll, deleteItem, nextBatch, SHARE_LIMIT } from '../src/batch.ts'
+import { share } from '../src/save.ts'
 
 const items = (...sizes: number[]) => sizes.map((size) => ({ size }))
 
@@ -41,4 +43,33 @@ test('deleting a selection skips what is already gone, and stops when the connec
   assert.ok(error instanceof TypeError)
 
   assert.deepEqual(await run(all, AbortSignal.abort()), { deleted: [], error: undefined }, 'cancelled')
+})
+
+test('deleting one photo that someone else already deleted is not an error', async () => {
+  let status = 404
+  mock.method(globalThis, 'fetch', async () => Response.json({ error: 'Not found' }, { status }))
+  await deleteItem({ id: 'gone' })
+  status = 500
+  await assert.rejects(deleteItem({ id: 'a' }))
+})
+
+test('photos only count as saved once the share sheet takes them', async () => {
+  const marked: string[] = []
+  mock.method(globalThis, 'fetch', async (_url: string, { body }: { body: string }) => {
+    marked.push(...JSON.parse(body))
+    return Response.json({ saved: true })
+  })
+  const shareWith = (sheet: () => Promise<void>) => {
+    Object.defineProperty(navigator, 'share', { value: sheet, configurable: true })
+    return share([{ id: 'a' } as Media], [])
+  }
+  const refuse = (name: string) => () => Promise.reject(new DOMException('', name))
+
+  assert.equal(await shareWith(refuse('AbortError')), false, 'closed without saving')
+  assert.equal(await shareWith(refuse('NotAllowedError')), false, 'needs another tap')
+  await assert.rejects(shareWith(refuse('DataError')))
+  assert.deepEqual(marked, [])
+
+  assert.equal(await shareWith(() => Promise.resolve()), true)
+  assert.deepEqual(marked, ['a'])
 })

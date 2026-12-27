@@ -11,7 +11,13 @@ export function nextBatch<T extends { size: number }>(items: T[]) {
   return end < 0 ? items : items.slice(0, Math.max(1, end))
 }
 
-/** Deletes ten at a time and stops at the first ten with a failure. Items that were already gone count as deleted. */
+/** An item that was already gone counts as deleted. */
+export const deleteItem = ({ id }: { id: string }) =>
+  api(`media/${id}`, 'DELETE').catch((error) => {
+    if (!isGone(error)) throw error
+  })
+
+/** Deletes ten at a time and stops at the first ten with a failure. */
 export async function deleteAll<T extends { id: string }>(
   items: T[],
   signal: AbortSignal,
@@ -20,7 +26,7 @@ export async function deleteAll<T extends { id: string }>(
   for (let start = 0; start < items.length && !signal.aborted; start += DELETES) {
     const batch = items.slice(start, start + DELETES)
     const errors = await Promise.all(
-      batch.map((item) => api(`media/${item.id}`, 'DELETE').then(() => null, (error) => (isGone(error) ? null : error))),
+      batch.map((item) => deleteItem(item).then(() => null, (error) => error)),
     )
     onDeleted(batch.filter((_, i) => !errors[i]))
     const error = errors.find(Boolean)

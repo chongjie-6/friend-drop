@@ -9,17 +9,24 @@ export const usesShareSheet = isApple && 'canShare' in navigator
 export const originalOf = (item: Media) => `/api/media/${item.id}/original`
 
 /** Resolves to null if someone deleted the item in the meantime. */
-export async function fetchFile(item: Media, signal?: AbortSignal) {
+export async function fetchFile(item: Media, signal: AbortSignal) {
   const res = await fetch(originalOf(item), { signal })
   if (res.status === 404) return null
   if (!res.ok) throw new Error(`Couldn't fetch ${item.name}`)
   return new File([await res.blob()], item.name, { type: item.type })
 }
 
-/** The server marks downloads as saved when it sends them, but it can't see what the share sheet does. */
+/** Resolves to false if the sheet was closed or needs a fresh tap, so keep the files ready for another try. */
 export async function share(items: Media[], files: File[]) {
-  await navigator.share({ files })
+  try {
+    await navigator.share({ files })
+  } catch (e) {
+    if (e instanceof DOMException && /^(NotAllowed|Abort)Error$/.test(e.name)) return false
+    throw e
+  }
+  // The server marks downloads as saved when it sends them, but it can't see what the share sheet does.
   api('media/saved', 'POST', items.map((item) => item.id)).catch(() => {})
+  return true
 }
 
 export function download(item: Media) {
