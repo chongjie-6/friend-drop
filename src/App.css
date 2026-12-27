@@ -165,16 +165,10 @@ header > h1:first-child {
 
 /* Albums look like the paper envelopes prints come in, thumb notch included */
 .albums {
-  display: flex;
-  align-items: stretch;
-  gap: 12px;
-  overflow-x: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 20px 12px;
   padding: 4px 16px 20px;
-  scrollbar-width: none;
-}
-
-.albums li {
-  flex: 0 0 132px;
 }
 
 .albums a {
@@ -189,8 +183,8 @@ header > h1:first-child {
 
 .albums img {
   display: block;
-  width: 120px;
-  height: 120px;
+  width: calc(100% - 12px);
+  aspect-ratio: 1;
   margin: 0 auto -28px;
   object-fit: cover;
 }
@@ -355,7 +349,7 @@ main > .error {
   gap: 2px;
 }
 
-main:has(.grid) {
+main:has(.grid, .albums) {
   padding-bottom: calc(96px + env(safe-area-inset-bottom));
 }
 

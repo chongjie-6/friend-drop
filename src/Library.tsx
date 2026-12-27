@@ -16,6 +16,7 @@ function merge(old: Page | undefined, fresh: Page): Page {
 
 type Props = {
   me: Me
+  /** Null on the home screen, which only lists albums. Empty for every photo, in an album or not. */
   albumId: string | null
   openId: string | null
   uploads: Uploads
@@ -30,11 +31,12 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
   const [finding, setFinding] = useState(false)
   const options = useRef<HTMLButtonElement>(null)
   const openedHere = useRef(false)
-  const inAlbum = albumId ? { album: albumId } : undefined
+  const isHome = albumId === null
+  const inAlbum = isHome ? undefined : { album: albumId }
   const album = albums?.find((album) => album.id === albumId)
   const canEdit = (thing: { ownerId: string }) => me.isAdmin || thing.ownerId === me.id
   const editable = album && canEdit(album) ? album : undefined
-  const hasItems = Boolean(page?.items.length)
+  const hasItems = !isHome && Boolean(page?.items.length)
   const allSaved = page && !page.next && page.items.every((item) => item.saved)
   const chosen = page?.items.filter((item) => selected?.has(item.id)) ?? []
   const older = (before: string) => api<Page>(`media?${new URLSearchParams({ ...inAlbum, before })}`)
@@ -171,9 +173,9 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
         </header>
       ) : (
         <header>
-          {albumId && <a href="#">Back</a>}
-          <h1 className={albumId ? 'title' : undefined}>{albumId ? album?.name : 'Photos'}</h1>
-          {!albumId && <a href="#account">
+          {!isHome && <a href="#">Back</a>}
+          <h1 className={isHome ? undefined : 'title'}>{isHome ? 'Photos' : albumId ? album?.name : 'All photos'}</h1>
+          {isHome && <a href="#account">
             Account
             {me.waiting > 0 && <span className="badge" aria-label={`${me.waiting} waiting for approval`}>{me.waiting}</span>}
           </a>}
@@ -207,9 +209,9 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
         </header>
       )}
       <main>
-        {!albumId && albums && (
+        {isHome && albums && (
           <ul className="albums">
-            {albums.map((album) => (
+            {[{ id: '', name: 'All photos', coverId: page?.items[0]?.id }, ...albums].map((album) => (
               <li key={album.id}>
                 <a href={`#album=${album.id}`}>
                   {album.coverId && <img src={`/api/media/${album.coverId}/thumb`} alt="" loading="lazy" />}
@@ -224,23 +226,25 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
         {page?.items.length === 0 && (
           <p className="empty">
             {albums && albumId && !album
-              ? 'This album was deleted. Its photos and videos are still on the front page.'
+              ? 'This album was deleted. Its photos and videos are still in All photos.'
               : "Nothing here yet. Add the first photos or videos and everyone who's approved will see them."}
           </p>
         )}
-        <ul className="grid">
-          {page?.items.map((item) => (
-            <Tile
-              key={item.id}
-              item={item}
-              href={hrefOf(item.id)}
-              onOpen={() => (openedHere.current = true)}
-              selected={selected?.has(item.id)}
-              onToggle={() => toggle(item.id)}
-            />
-          ))}
-        </ul>
-        {page?.next && <LoadMore key={page.next} onClick={loadMore} />}
+        {!isHome && (
+          <ul className="grid">
+            {page?.items.map((item) => (
+              <Tile
+                key={item.id}
+                item={item}
+                href={hrefOf(item.id)}
+                onOpen={() => (openedHere.current = true)}
+                selected={selected?.has(item.id)}
+                onToggle={() => toggle(item.id)}
+              />
+            ))}
+          </ul>
+        )}
+        {!isHome && page?.next && <LoadMore key={page.next} onClick={loadMore} />}
       </main>
       {page && openId && page.items.some((item) => item.id === openId) && (
         <Viewer
@@ -277,7 +281,7 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
       )}
       <div hidden={!!selected}>
         <UploadNotice uploads={uploads} />
-        <AddButton uploads={uploads} albumId={albumId} />
+        <AddButton uploads={uploads} albumId={albumId || null} />
       </div>
     </>
   )
