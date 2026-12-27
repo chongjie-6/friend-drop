@@ -1,6 +1,6 @@
 # Shared photos
 
-A private, non-commercial site for a group of friends to share photos and videos between iPhones and Android phones. People sign in with Google, you approve them, and everyone approved can view, add and save, one at a time, a selection or everything at once. Once approved, anyone can also set a password on their Account page, for places where Google is blocked. Only you can delete photos, videos and albums.
+A private, non-commercial site for a group of friends to share photos and videos between iPhones and Android phones. People sign in with Google, you approve them, and everyone approved can view, add and save, one at a time, a selection or everything at once. Once approved, anyone can also set a password on their Account page, for places where Google is blocked. You can delete anything; everyone else can delete only the photos and videos they added.
 
 It runs on Cloudflare's free plan: a Worker for the site and API, D1 for the database, R2 for the files and Images for converting HEIC photos.
 
