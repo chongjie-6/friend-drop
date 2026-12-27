@@ -1,6 +1,6 @@
-# Friend Drop
+# Shared photos
 
-A private place for a group of friends to share photos and videos between iPhones and Android phones. People sign in with Google, you approve them, and everyone approved can view, add and save. You can delete anything; everyone else can delete what they added.
+A private, non-commercial site for a group of friends to share photos and videos between iPhones and Android phones. People sign in with Google, you approve them, and everyone approved can view, add and save. You can delete anything; everyone else can delete what they added.
 
 It runs on Cloudflare's free plan: a Worker for the site and API, D1 for the database, R2 for the files and Images for converting HEIC photos.
 

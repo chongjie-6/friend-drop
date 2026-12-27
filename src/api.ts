@@ -44,7 +44,7 @@ export async function api<T>(path: string, method = 'GET', body?: unknown): Prom
 }
 
 export const messageOf = (error: unknown) =>
-  error instanceof ApiError ? error.message : "Can't reach Friend Drop. Check your connection."
+  error instanceof ApiError ? error.message : "Can't connect. Check your internet and try again."
 
 const onHashChange = (notify: () => void) => {
   addEventListener('hashchange', notify)
