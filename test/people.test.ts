@@ -10,14 +10,14 @@ after(() => app.close())
 
 test('signed-out visitors are nobody and see nothing', async () => {
   assert.equal(await (await app.server.fetch('/api/me')).json(), null)
-  assert.equal((await app.server.fetch('/api/photos')).status, 401)
+  assert.equal((await app.server.fetch('/api/media')).status, 401)
 })
 
 test('people wait until the owner approves them, and lose access when removed', async () => {
   const owner = await app.signIn('owner@example.com')
   const friend = await app.signIn('friend@example.com')
 
-  assert.equal((await friend.send('photos')).status, 403)
+  assert.equal((await friend.send('media')).status, 403)
   const me = await (await owner.send('me')).json()
   assert.partialDeepStrictEqual(me, { isAdmin: true, approved: true, waiting: 1 })
 
@@ -25,10 +25,10 @@ test('people wait until the owner approves them, and lose access when removed', 
   assert.deepEqual(people, [{ id: friend.id, name: 'friend', email: 'friend@example.com', approved: false }])
 
   assert.equal((await owner.send(`people/${friend.id}`, 'PATCH', { approved: true })).status, 200)
-  assert.equal((await friend.send('photos')).status, 200)
+  assert.equal((await friend.send('media')).status, 200)
 
   await owner.send(`people/${friend.id}`, 'PATCH', { approved: false })
-  assert.equal((await friend.send('photos')).status, 403)
+  assert.equal((await friend.send('media')).status, 403)
 })
 
 test('nobody but the owner can see or approve people', async () => {

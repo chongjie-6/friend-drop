@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { createAuthClient } from 'better-auth/client'
 import Account from './Account.tsx'
-import Photos from './Photos.tsx'
+import Library from './Library.tsx'
 import { api, messageOf, useRoute, type Me } from './api.ts'
 import './App.css'
 
@@ -54,7 +54,7 @@ export default function App() {
     )
   }
   if (route.has('account')) return <Account me={me} onSignOut={signOut} onChange={load} />
-  return <Photos me={me} />
+  return <Library me={me} onSessionChange={load} />
 }
 
 function SignIn() {

@@ -1,7 +1,6 @@
 import { betterAuth } from 'better-auth'
-
-const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif']
-const MAX_BYTES = 20 * 1024 * 1024
+import { error } from './http.ts'
+import { handleMedia, STORAGE_BYTES } from './media.ts'
 
 const createAuth = (env: Env, origin: string) =>
   betterAuth({
@@ -27,8 +26,6 @@ function getAuth(env: Env, origin: string) {
   if (cached?.origin !== origin) cached = { origin, auth: createAuth(env, origin) }
   return cached.auth
 }
-
-const error = (message: string, status: number) => Response.json({ error: message }, { status })
 
 async function handlePeople(request: Request, path: string, env: Env) {
   if (path === '/api/people' && request.method === 'GET') {
@@ -90,39 +87,12 @@ export default {
       return isAdmin ? handlePeople(request, path, env) : error('Not found', 404)
     }
 
-    const prefix = `${user.id}/`
-
-    if (path === '/api/photos' && request.method === 'GET') {
-      const { objects } = await env.BUCKET.list({ prefix })
-      const ids = objects
-        .sort((a, b) => b.uploaded.getTime() - a.uploaded.getTime())
-        .map((o) => o.key.slice(prefix.length))
-      return Response.json(ids)
+    if (path === '/api/storage' && request.method === 'GET') {
+      const used = await env.DB.prepare('select bytes from storage').first<number>('bytes')
+      return Response.json({ used, limit: STORAGE_BYTES })
     }
-
-    if (path === '/api/photos' && request.method === 'POST') {
-      const type = request.headers.get('content-type') ?? ''
-      const size = Number(request.headers.get('content-length'))
-      if (!IMAGE_TYPES.includes(type)) return error('Only JPEG, PNG, WebP, GIF or AVIF images', 415)
-      if (!(size > 0 && size <= MAX_BYTES)) return error('Images must be under 20 MB', 413)
-
-      const id = crypto.randomUUID()
-      await env.BUCKET.put(prefix + id, request.body, { httpMetadata: { contentType: type } })
-      return Response.json({ id }, { status: 201 })
-    }
-
-    const id = path.match(/^\/api\/photos\/([\w-]+)$/)?.[1]
-    if (id && request.method === 'GET') {
-      const object = await env.BUCKET.get(prefix + id)
-      if (!object) return error('Not found', 404)
-
-      const headers = new Headers({
-        etag: object.httpEtag,
-        'cache-control': 'private, max-age=31536000, immutable',
-        'x-content-type-options': 'nosniff',
-      })
-      object.writeHttpMetadata(headers)
-      return new Response(object.body, { headers })
+    if (path === '/api/media' || path.startsWith('/api/media/')) {
+      return handleMedia(request, url, env, { id: user.id, isAdmin })
     }
 
     return error('Not found', 404)

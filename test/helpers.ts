@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
-import { createTestHarness, experimental_readRawConfig } from 'wrangler'
+import { createTestHarness, experimental_readRawConfig, unstable_splitSqlQuery } from 'wrangler'
 
 // Without this, the real values in .env win over the test ones below.
 process.env.CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV = 'false'
@@ -22,7 +22,7 @@ export async function startApp() {
   await server.listen()
   const env = await server.getWorker<Env>().getEnv()
   for (const file of readdirSync('migrations').sort()) {
-    const statements = readFileSync(`migrations/${file}`, 'utf8').split(';').filter((sql) => sql.trim())
+    const statements = unstable_splitSqlQuery(readFileSync(`migrations/${file}`, 'utf8'))
     await env.DB.batch(statements.map((sql) => env.DB.prepare(sql)))
   }
 
