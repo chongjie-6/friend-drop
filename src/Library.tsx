@@ -233,7 +233,6 @@ export default function Library({ me, albumId, openId, onSessionChange }: Props)
           startId={openId}
           hrefOf={hrefOf}
           canEdit={canEdit}
-          canDelete={me.isAdmin}
           onClose={() => (openedHere.current ? history.back() : location.replace(`#${new URLSearchParams(inAlbum)}`))}
           onMoved={(id, to) =>
             setPage(

@@ -9,7 +9,6 @@ type Props = {
   startId: string
   hrefOf: (id: string) => string
   canEdit: (item: Media) => boolean
-  canDelete: boolean
   onClose: () => void
   onMoved: (id: string, albumId: string | null) => void
   onDeleted: (id: string) => void
@@ -17,7 +16,7 @@ type Props = {
 }
 
 export default function Viewer(props: Props) {
-  const { items, albums, startId, hrefOf, canEdit, canDelete, onClose, onMoved, onDeleted, onNearEnd } = props
+  const { items, albums, startId, hrefOf, canEdit, onClose, onMoved, onDeleted, onNearEnd } = props
   const dialog = useRef<HTMLDialogElement>(null)
   const strip = useRef<HTMLUListElement>(null)
   const [currentId, setCurrentId] = useState(startId)
@@ -99,12 +98,14 @@ export default function Viewer(props: Props) {
       <div className="bar">
         <Save key={item.id} item={item} onError={setError} />
         {canEdit(item) && (
-          <select aria-label="Album" value={item.albumId ?? ''} onChange={(e) => move(e.target.value || null)}>
-            <option value="">No album</option>
-            {albums.map((album) => <option key={album.id} value={album.id}>{album.name}</option>)}
-          </select>
+          <>
+            <select aria-label="Album" value={item.albumId ?? ''} onChange={(e) => move(e.target.value || null)}>
+              <option value="">No album</option>
+              {albums.map((album) => <option key={album.id} value={album.id}>{album.name}</option>)}
+            </select>
+            <button type="button" className="danger" onClick={remove}>Delete</button>
+          </>
         )}
-        {canDelete && <button type="button" className="danger" onClick={remove}>Delete</button>}
       </div>
     </dialog>
   )

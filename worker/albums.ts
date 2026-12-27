@@ -34,7 +34,7 @@ export async function handleAlbums(request: Request, url: URL, env: Env, viewer:
     return Response.json({ id, name })
   }
   if (request.method === 'DELETE') {
-    if (!viewer.isAdmin) return error('Only the admin can delete', 403)
+    if (!viewer.isAdmin) return error('Only the admin can delete albums', 403)
     await env.DB.prepare('delete from album where id = ?').bind(id).run()
     return Response.json({ id })
   }
