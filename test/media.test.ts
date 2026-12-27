@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
+import { after, before, test } from 'node:test'
+import { read, startApp } from './helpers.ts'
+
+const MB = 1024 * 1024
+type Friend = Awaited<ReturnType<Awaited<ReturnType<typeof startApp>>['signIn']>>
+type List = { items: { id: string; name: string; ownerName: string }[]; next: string | null }
+
+let app: Awaited<ReturnType<typeof startApp>>
+let maya: Friend
+let tom: Friend
+let owner: Friend
+before(async () => {
+  app = await startApp()
+  owner = await app.signIn('owner@example.com')
+  maya = await app.signIn('maya@example.com', { approved: true })
+  tom = await app.signIn('tom@example.com', { approved: true })
+})
+after(() => app.close())
+
+const start = (friend: Friend, size: number, name = 'beach.mov', type = 'video/quicktime') =>
+  friend.send('media', 'POST', { name, type, size })
+
+async function upload(friend: Friend, bytes: Uint8Array, name?: string, type?: string) {
+  const { id, partBytes } = await read<{ id: string; partBytes: number }>(await start(friend, bytes.length, name, type))
+  const parts = []
+  for (let offset = 0; offset < bytes.length; offset += partBytes) {
+    const res = await friend.send(
+      `media/${id}/parts/${parts.length + 1}`,
+      'PUT',
+      bytes.subarray(offset, offset + partBytes),
+    )
+    assert.equal(res.status, 200)
+    parts.push(await res.json())
+  }
+  assert.equal((await friend.send(`media/${id}/complete`, 'POST', parts)).status, 200)
+  assert.equal((await friend.send(`media/${id}/complete`, 'POST', parts)).status, 200, 'finishing twice is harmless')
+  return id
+}
+
+const list = async (friend: Friend, before = '') =>
+  read<List>(await friend.send(`media${before && `?before=${before}`}`))
+const used = async () => (await read<{ used: number }>(await owner.send('storage'))).used
+const bytesOf = async (res: { arrayBuffer(): Promise<ArrayBuffer> }) => Buffer.from(await res.arrayBuffer())
+
+test('a big video arrives in parts and plays back in ranges for a friend', async () => {
+  const video = randomBytes(11 * MB + 123)
+  const id = await upload(maya, video, 'Bondi 🏖 (1).mov')
+
+  const [item] = (await list(tom)).items
+  assert.partialDeepStrictEqual(item, { id, name: 'Bondi 🏖 (1).mov', ownerName: 'maya' })
+
+  const whole = await tom.send(`media/${id}/original`)
+  assert.equal(whole.headers.get('content-type'), 'video/quicktime')
+  assert.equal(whole.headers.get('content-disposition'), null)
+  assert.ok((await bytesOf(whole)).equals(video))
+
+  for (const [range, from, to] of [
+    ['bytes=0-1', 0, 2],
+    ['bytes=6000000-6000099', 6_000_000, 6_000_100],
+    [`bytes=${11 * MB}-`, 11 * MB, video.length],
+    ['bytes=-50', video.length - 50, video.length],
+  ] as const) {
+    const res = await tom.send(`media/${id}/original`, 'GET', undefined, { range })
+    assert.equal(res.status, 206, range)
+    assert.equal(res.headers.get('content-range'), `bytes ${from}-${to - 1}/${video.length}`)
+    assert.ok((await bytesOf(res)).equals(video.subarray(from, to)), range)
+  }
+  const past = await tom.send(`media/${id}/original`, 'GET', undefined, { range: `bytes=${video.length}-` })
+  assert.equal(past.status, 416)
+
+  const download = await tom.send(`media/${id}/original?download`)
+  assert.equal(
+    download.headers.get('content-disposition'),
+    "attachment; filename*=UTF-8''Bondi%20%F0%9F%8F%96%20%281%29.mov",
+  )
+  await download.arrayBuffer()
+
+  const again = await tom.send(`media/${id}/original`, 'GET', undefined, { 'if-none-match': whole.headers.get('etag')! })
+  assert.equal(again.status, 304)
+  await maya.send(`media/${id}`, 'DELETE')
+})
+
+test('only the uploader or the owner can delete, and deleting frees the space', async () => {
+  const before = await used()
+  const first = await upload(maya, randomBytes(1000), 'a.jpg', 'image/jpeg')
+  const second = await upload(maya, randomBytes(2000), 'b.jpg', 'image/jpeg')
+  const thumb = await maya.send(`media/${first}/thumb`, 'PUT', randomBytes(300), { 'content-type': 'image/jpeg' })
+  assert.equal(thumb.status, 200)
+  assert.equal(await used(), before + 3300)
+
+  assert.equal((await tom.send(`media/${first}`, 'DELETE')).status, 404)
+  assert.equal((await tom.send(`media/${first}/thumb`, 'PUT', randomBytes(9), { 'content-type': 'image/jpeg' })).status, 404)
+
+  assert.equal((await maya.send(`media/${first}`, 'DELETE')).status, 200)
+  assert.equal((await owner.send(`media/${second}`, 'DELETE')).status, 200)
+  assert.equal((await tom.send(`media/${first}/original`)).status, 404)
+  assert.equal((await tom.send(`media/${first}/thumb`)).status, 404)
+  assert.equal(await used(), before)
+  assert.equal((await app.env.BUCKET.list()).objects.length, 0)
+})
+
+test('unfinished, wrong-sized and unsupported uploads never show up', async () => {
+  assert.equal((await start(maya, 10, 'page.html', 'text/html')).status, 415)
+  assert.equal((await start(maya, 10, 'logo.svg', 'image/svg+xml')).status, 415)
+  assert.equal((await start(maya, 0)).status, 400)
+  assert.equal((await start(maya, -5)).status, 400)
+  assert.equal((await maya.send('media', 'POST')).status, 400)
+
+  const { id } = await read<{ id: string }>(await start(maya, 100))
+  assert.equal((await maya.send(`media/${id}/parts/1`, 'PUT', randomBytes(99))).status, 400)
+  assert.equal((await maya.send(`media/${id}/parts/2`, 'PUT', randomBytes(100))).status, 404)
+  assert.equal((await tom.send(`media/${id}/parts/1`, 'PUT', randomBytes(100))).status, 404)
+  assert.equal((await maya.send(`media/${id}/complete`, 'POST', [])).status, 409)
+  assert.equal((await list(maya)).items.length, 0)
+
+  assert.equal((await maya.send(`media/${id}`, 'DELETE')).status, 200)
+  assert.equal(await used(), 0)
+})
+
+test('uploads stop before storage starts to cost money', async () => {
+  const { limit } = await read<{ limit: number }>(await owner.send('storage'))
+  const claimed = await read<{ id: string }>(await start(maya, limit - 100))
+  assert.equal((await start(tom, 101)).status, 507)
+  const fits = await start(tom, 100)
+  assert.equal(fits.status, 201)
+  await tom.send(`media/${(await read<{ id: string }>(fits)).id}`, 'DELETE')
+
+  await app.env.DB.prepare('update media set createdAt = createdAt - ? where id = ?').bind(8 * 86_400_000, claimed.id).run()
+  assert.equal((await start(tom, 101)).status, 201, 'week-old unfinished uploads give their space back')
+})
+
+test('everything stays reachable past 1,000 photos', async () => {
+  const insert = app.env.DB.prepare(
+    "insert into media (id, ownerId, name, type, size, createdAt) values (?, ?, 'x.jpg', 'image/jpeg', 1, ?)",
+  )
+  await app.env.DB.batch(Array.from({ length: 1050 }, (_, i) => insert.bind(`bulk-${i}`, maya.id, 1000 + (i >> 2))))
+
+  const seen = new Set<string>()
+  let next: string | null = ''
+  while (next !== null) {
+    const page: List = await list(tom, next)
+    page.items.forEach((item) => seen.add(item.id))
+    next = page.next
+  }
+  assert.equal(seen.size, 1050)
+})

@@ -11,15 +11,35 @@ export type Me = {
 
 export type Person = { id: string; name: string; email: string; approved: boolean }
 
+export type Media = {
+  id: string
+  name: string
+  type: string
+  size: number
+  createdAt: number
+  ownerId: string
+  ownerName: string
+}
+
+export type Page = { items: Media[]; next: string | null }
+
+export class ApiError extends Error {
+  status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
+}
+
 export async function api<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
-  const res = await fetch(`/api/${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) })
+  const res = await fetch(`/api/${path}`, { method, body: body instanceof Blob ? body : JSON.stringify(body) })
   const data = await res.json().catch(() => null)
-  if (!res.ok) throw new Error(data?.error ?? 'Something went wrong. Try again.')
+  if (!res.ok) throw new ApiError(data?.error ?? 'Something went wrong. Try again.', res.status)
   return data as T
 }
 
 export const messageOf = (error: unknown) =>
-  error instanceof TypeError ? "Can't reach Friend Drop. Check your connection." : (error as Error).message
+  error instanceof ApiError ? error.message : "Can't reach Friend Drop. Check your connection."
 
 const onHashChange = (notify: () => void) => {
   addEventListener('hashchange', notify)
