@@ -22,5 +22,5 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "test/upload.test.ts"]
+  "include": ["src", "test/batch.test.ts", "test/upload.test.ts"]
 }

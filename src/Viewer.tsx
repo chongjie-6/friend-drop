@@ -17,7 +17,7 @@ type Props = {
   canEdit: (thing: { ownerId: string }) => boolean
   onClose: () => void
   onCover: (id: string, albumId: string) => void
-  onDeleted: (id: string) => void
+  onDeleted: (items: Media[]) => void
   onSaved: (items: Media[]) => void
   onNearEnd: () => void
 }
@@ -153,7 +153,7 @@ export default function Viewer(props: Props) {
     try {
       await api(`media/${item.id}`, 'DELETE')
       stepAside()
-      onDeleted(item.id)
+      onDeleted([item])
     } catch (e) {
       setError(messageOf(e))
     }

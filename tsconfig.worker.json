@@ -6,5 +6,5 @@
     "types": ["./worker-configuration.d.ts", "node"]
   },
   "include": ["worker", "test"],
-  "exclude": ["test/upload.test.ts"]
+  "exclude": ["test/batch.test.ts", "test/upload.test.ts"]
 }
