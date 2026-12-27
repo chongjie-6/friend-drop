@@ -1,113 +1,102 @@
-import { useEffect, useState, useTransition, type FormEvent } from 'react'
-import { createAuthClient } from 'better-auth/react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { createAuthClient } from 'better-auth/client'
+import Account from './Account.tsx'
+import Photos from './Photos.tsx'
+import { api, messageOf, useRoute, type Me } from './api.ts'
 import './App.css'
 
 const auth = createAuthClient()
 
 export default function App() {
-  const { data: session, isPending } = auth.useSession()
-  if (isPending) return null
-  return session ? <Photos email={session.user.email} /> : <SignIn />
+  const [me, setMe] = useState<Me | null>()
+  const [error, setError] = useState('')
+  const route = useRoute()
+
+  const load = useCallback(
+    () =>
+      api<Me | null>('me').then(
+        (me) => {
+          setMe(me)
+          setError('')
+        },
+        (e) => setError(messageOf(e)),
+      ),
+    [],
+  )
+  useEffect(() => {
+    load()
+  }, [load])
+
+  async function signOut() {
+    await auth.signOut()
+    location.hash = ''
+    setMe(null)
+  }
+
+  if (error && !me) {
+    return (
+      <Envelope title="Friend Drop" text={error}>
+        <button type="button" onClick={load}>Try again</button>
+      </Envelope>
+    )
+  }
+  if (me === undefined) return null
+  if (!me) return <SignIn />
+  if (!me.approved) {
+    return (
+      <Envelope
+        title="Almost in"
+        text={`You're signed in as ${me.email}. Ask whoever sent you here to approve you, then check again.`}
+      >
+        <button type="button" onClick={load}>Check again</button>
+        <button type="button" className="quiet" onClick={signOut}>Sign out</button>
+      </Envelope>
+    )
+  }
+  if (route.has('account')) return <Account me={me} onSignOut={signOut} onChange={load} />
+  return <Photos me={me} />
 }
 
 function SignIn() {
-  const [signingUp, setSigningUp] = useState(false)
-  const [error, setError] = useState('')
-  const [pending, startTransition] = useTransition()
+  const [error, setError] = useState(
+    new URLSearchParams(location.search).has('error') ? "Google sign-in didn't finish. Try again." : '',
+  )
+  const [pending, setPending] = useState(false)
 
-  function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault()
-    const form = new FormData(e.currentTarget)
-    const email = String(form.get('email'))
-    const password = String(form.get('password'))
-    startTransition(async () => {
-      const { error } = signingUp
-        ? await auth.signUp.email({ email, password, name: String(form.get('name')) })
-        : await auth.signIn.email({ email, password })
-      setError(error?.message ?? '')
-    })
+  async function signIn() {
+    setPending(true)
+    const { error } = await auth.signIn.social({ provider: 'google', callbackURL: '/', errorCallbackURL: '/' })
+    if (!error) return
+    setPending(false)
+    setError("Can't reach Google sign-in. Try again.")
   }
 
   return (
-    <form className="auth" onSubmit={submit}>
-      <h1>{signingUp ? 'Create account' : 'Sign in'}</h1>
-      {signingUp && <input name="name" placeholder="Name" aria-label="Name" required />}
-      <input name="email" type="email" placeholder="Email" aria-label="Email" autoComplete="email" required />
-      <input
-        name="password"
-        type="password"
-        placeholder="Password"
-        aria-label="Password"
-        minLength={8}
-        autoComplete={signingUp ? 'new-password' : 'current-password'}
-        required
-      />
-      <button disabled={pending}>{signingUp ? 'Sign up' : 'Sign in'}</button>
+    <Envelope title="Friend Drop" text="One place for everyone's photos and videos, whatever phone they're on.">
       {error && <p className="error" role="alert">{error}</p>}
-      <button type="button" className="link" onClick={() => setSigningUp(!signingUp)}>
-        {signingUp ? 'Have an account? Sign in' : 'New here? Create an account'}
+      <button type="button" disabled={pending} onClick={signIn}>
+        <GoogleLogo />
+        Continue with Google
       </button>
-    </form>
+    </Envelope>
   )
 }
 
-type UploadResult = { id?: string; error?: string }
-
-async function uploadPhoto(file: File): Promise<UploadResult> {
-  try {
-    const res = await fetch('/api/photos', { method: 'POST', body: file, headers: { 'content-type': file.type } })
-    return await res.json()
-  } catch {
-    return { error: 'Upload failed' }
-  }
-}
-
-function Photos({ email }: { email: string }) {
-  const [ids, setIds] = useState<string[]>([])
-  const [errors, setErrors] = useState<string[]>([])
-  const [uploading, startTransition] = useTransition()
-
-  useEffect(() => {
-    fetch('/api/photos').then((res) => res.json()).then(setIds)
-  }, [])
-
-  function upload(files: File[]) {
-    startTransition(async () => {
-      const results = await Promise.all(files.map(uploadPhoto))
-      setIds((ids) => [...results.flatMap((r) => (r.id ? [r.id] : [])), ...ids])
-      setErrors(results.flatMap((r, i) => (r.error ? [`${files[i].name}: ${r.error}`] : [])))
-    })
-  }
-
+function Envelope({ title, text, children }: { title: string; text: string; children: ReactNode }) {
   return (
-    <>
-      <header>
-        <span>{email}</span>
-        <button type="button" onClick={() => auth.signOut()}>Sign out</button>
-      </header>
-      <main>
-        <label>
-          {uploading ? 'Uploading…' : 'Add photos'}
-          <input
-            type="file"
-            accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
-            multiple
-            disabled={uploading}
-            onChange={(e) => {
-              upload([...(e.target.files ?? [])])
-              e.target.value = ''
-            }}
-          />
-        </label>
-        {errors.map((message, i) => (
-          <p className="error" role="alert" key={i}>{message}</p>
-        ))}
-        <div className="grid">
-          {ids.map((id) => (
-            <img key={id} src={`/api/photos/${id}`} alt="Uploaded photo" loading="lazy" />
-          ))}
-        </div>
-      </main>
-    </>
+    <main className="envelope">
+      <h1>{title}</h1>
+      <p>{text}</p>
+      <div className="actions">{children}</div>
+    </main>
   )
 }
+
+const GoogleLogo = () => (
+  <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true">
+    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+  </svg>
+)
