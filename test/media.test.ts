@@ -37,16 +37,14 @@ const start = (friend: Friend, size: number, name = 'beach.mov', type = 'video/q
 
 async function upload(friend: Friend, bytes: Uint8Array, name?: string, type?: string) {
   const { id, partBytes } = await read<{ id: string; partBytes: number }>(await start(friend, bytes.length, name, type))
-  const parts = []
-  for (let offset = 0; offset < bytes.length; offset += partBytes) {
-    const res = await friend.send(
-      `media/${id}/parts/${parts.length + 1}`,
-      'PUT',
-      bytes.subarray(offset, offset + partBytes),
-    )
-    assert.equal(res.status, 200)
-    parts.push(await res.json())
-  }
+  const parts = await Promise.all(
+    Array.from({ length: Math.ceil(bytes.length / partBytes) }, async (_, index) => {
+      const chunk = bytes.subarray(index * partBytes, (index + 1) * partBytes)
+      const res = await friend.send(`media/${id}/parts/${index + 1}`, 'PUT', chunk)
+      assert.equal(res.status, 200)
+      return res.json()
+    }),
+  )
   assert.equal((await friend.send(`media/${id}/complete`, 'POST', parts)).status, 200)
   assert.equal((await friend.send(`media/${id}/complete`, 'POST', parts)).status, 200, 'finishing twice is harmless')
   return id

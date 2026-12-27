@@ -11,6 +11,10 @@ let received: Map<string, string[]>
 let finished: string[]
 let dropAfter: number
 let onServer: string[]
+/** Gives one request a bad reply, or throws to lose it. */
+let trouble: (request: string) => Response | undefined
+let sending: number
+let mostAtOnce: number
 
 beforeEach(() => {
   requests = []
@@ -18,13 +22,19 @@ beforeEach(() => {
   finished = []
   dropAfter = Infinity
   onServer = []
+  trouble = () => undefined
+  sending = 0
+  mostAtOnce = 0
 })
 
 mock.method(globalThis, 'setTimeout', (run: () => void) => setImmediate(run))
 mock.method(globalThis, 'fetch', async (url: string, { method, body }: { method: string; body?: string | Blob }) => {
   if (requests.length >= dropAfter) throw new TypeError('Failed to fetch')
   const [, , , id, action, part] = url.split('/')
-  requests.push([method, id, action, part].filter(Boolean).join(' '))
+  const request = [method, id, action, part].filter(Boolean).join(' ')
+  const reply = trouble(request)
+  requests.push(request)
+  if (reply) return reply
   if (!id) {
     const { name, type } = JSON.parse(body as string)
     if (type === 'text/html') return Response.json({ error: 'Not supported' }, { status: 415 })
@@ -32,7 +42,12 @@ mock.method(globalThis, 'fetch', async (url: string, { method, body }: { method:
     received.set(name, [])
     return Response.json({ id: name, partBytes: PART_BYTES }, { status: 201 })
   }
-  if (action === 'parts') received.get(id)![Number(part) - 1] = await (body as Blob).text()
+  if (action === 'parts') {
+    mostAtOnce = Math.max(mostAtOnce, ++sending)
+    received.get(id)![Number(part) - 1] = await (body as Blob).text()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    sending--
+  }
   if (action === 'complete') finished.push(id)
   return Response.json({ part })
 })
@@ -55,6 +70,53 @@ test('after losing signal, trying again carries on where each file stopped', asy
   assert.deepEqual([...received.values()].map((parts) => parts.join('')).sort(), ['0123456789', 'abcdefghij', 'xyz'])
   const parts = requests.filter((request) => request.includes('parts'))
   assert.equal(parts.length, new Set(parts).size, 'no part is sent twice')
+})
+
+test('four chunks go up at a time, from one video or shared between several', async () => {
+  const text = '0123456789'.repeat(4)
+  await uploadAll(queueUp([file('a.mov', text)], null, []), nothing)
+  assert.equal(mostAtOnce, 4)
+  assert.equal(received.get('a.mov')!.join(''), text)
+
+  mostAtOnce = 0
+  await uploadAll(queueUp(['b.mov', 'c.mov', 'd.mov', 'e.mov'].map((name) => file(name, text)), null, []), nothing)
+  assert.equal(mostAtOnce, 4)
+  assert.deepEqual(finished.sort(), ['a.mov', 'b.mov', 'c.mov', 'd.mov', 'e.mov'])
+})
+
+test('trying again fills in a lost chunk without resending the ones after it', async () => {
+  trouble = (request) => {
+    if (request === 'PUT a.mov parts 2') throw new TypeError('Failed to fetch')
+    return undefined
+  }
+  const { unsent } = await uploadAll(queueUp([file('a.mov', '0123456789')], null, []), nothing)
+  assert.deepEqual(Object.values(received.get('a.mov')!), ['0123', '89'])
+  assert.equal(unsent[0].sent, 6)
+
+  trouble = () => undefined
+  requests = []
+  await uploadAll(unsent, nothing)
+  assert.deepEqual(requests.slice(0, 2), ['PUT a.mov parts 2', 'POST a.mov complete'])
+  assert.equal(received.get('a.mov')!.join(''), '0123456789')
+})
+
+test('a refused chunk stops the rest of its file before the file is thrown away', async () => {
+  let sendingWhenDeleted: number | undefined
+  trouble = (request) => {
+    if (request === 'DELETE a.mov') sendingWhenDeleted = sending
+    return request === 'PUT a.mov parts 1' ? Response.json({ error: 'Gone' }, { status: 404 }) : undefined
+  }
+  const { refused } = await uploadAll(queueUp([file('a.mov', '0123456789'.repeat(4))], null, []), nothing)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.deepEqual(refused, ['a.mov: Gone'])
+  assert.deepEqual(requests.slice(1), [
+    'PUT a.mov parts 1',
+    'PUT a.mov parts 2',
+    'PUT a.mov parts 3',
+    'PUT a.mov parts 4',
+    'DELETE a.mov',
+  ])
+  assert.equal(sendingWhenDeleted, 0)
 })
 
 test("a file the site won't take doesn't hold up the others", async () => {
