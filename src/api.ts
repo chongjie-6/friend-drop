@@ -22,6 +22,7 @@ export type Media = {
   ownerId: string
   ownerName: string
   albumId: string | null
+  saved: boolean
 }
 
 export type Album = { id: string; name: string; ownerId: string; coverId: string | null }

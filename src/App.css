@@ -439,6 +439,20 @@ main:has(.grid) {
   rotate: 45deg;
 }
 
+.grid .saved {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  padding: 0 8px;
+  border-radius: 10px;
+  background: #000c;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+  pointer-events: none;
+}
+
 .grid input:focus-visible {
   outline: 4px solid var(--lab);
   outline-offset: -4px;

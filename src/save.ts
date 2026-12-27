@@ -1,4 +1,4 @@
-import type { Media } from './api.ts'
+import { api, type Media } from './api.ts'
 
 const isApple =
   /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
@@ -14,6 +14,12 @@ export async function fetchFile(item: Media, signal?: AbortSignal) {
   if (res.status === 404) return null
   if (!res.ok) throw new Error(`Couldn't fetch ${item.name}`)
   return new File([await res.blob()], item.name, { type: item.type })
+}
+
+/** The server marks downloads as saved when it sends them, but it can't see what the share sheet does. */
+export async function share(items: Media[], files: File[]) {
+  await navigator.share({ files })
+  api('media/saved', 'POST', items.map((item) => item.id)).catch(() => {})
 }
 
 export function download(item: Media) {

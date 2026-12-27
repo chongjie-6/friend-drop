@@ -49,11 +49,21 @@ export async function handleMedia(request: Request, url: URL, env: Env, viewer: 
   const route = `${request.method} ${action ?? ''}`
 
   if (!id) {
-    if (request.method === 'GET') return list(url, env)
+    if (request.method === 'GET') return list(url, env, viewer)
     if (request.method === 'POST') return startUpload(request, env, viewer)
     return error('Not found', 404)
   }
-  if (route === 'GET original') return serve(request, url, env, originalKey(id))
+  if (id === 'saved' && request.method === 'POST') {
+    const ids = await request.json().catch(() => null)
+    if (!Array.isArray(ids)) return error('Send the list of saved items', 400)
+    await markSaved(env, viewer, ids)
+    return Response.json({ saved: true })
+  }
+  if (route === 'GET original') {
+    const file = await serve(request, url, env, originalKey(id))
+    if (file.ok && url.searchParams.has('download')) await markSaved(env, viewer, [id])
+    return file
+  }
   if (request.method === 'GET' && isCopy(action)) return serveCopy(request, url, env, id, action)
 
   const media = await env.DB.prepare('select * from media where id = ?').bind(id).first<Media>()
@@ -67,20 +77,30 @@ export async function handleMedia(request: Request, url: URL, env: Env, viewer: 
   return error('Not found', 404)
 }
 
-async function list(url: URL, env: Env) {
+/** Ignores anything that has been deleted since. */
+const markSaved = (env: Env, viewer: Viewer, ids: unknown[]) =>
+  env.DB.prepare(
+    'insert or ignore into saved (userId, mediaId) select ?, id from media where id in (select value from json_each(?))',
+  )
+    .bind(viewer.id, JSON.stringify(ids))
+    .run()
+
+async function list(url: URL, env: Env, viewer: Viewer) {
   const [createdAt, id] = (url.searchParams.get('before') ?? `${Number.MAX_SAFE_INTEGER}_`).split('_')
   const album = url.searchParams.get('album')
   const { results } = await env.DB.prepare(
     `select media.id, media.name, media.type, media.size, media.createdAt, media.ownerId, media.albumId,
-       user.name as ownerName
+       user.name as ownerName,
+       exists (select 1 from saved where saved.userId = ? and saved.mediaId = media.id) as saved
      from media join user on user.id = media.ownerId
      where media.uploadId is null and (media.createdAt, media.id) < (?, ?) ${album ? 'and media.albumId = ?' : ''}
      order by media.createdAt desc, media.id desc limit ?`,
   )
-    .bind(Number(createdAt), id ?? '', ...(album ? [album] : []), PAGE)
-    .all<Media>()
+    .bind(viewer.id, Number(createdAt), id ?? '', ...(album ? [album] : []), PAGE)
+    .all<Media & { saved: number }>()
   const last = results.length === PAGE ? results[PAGE - 1] : null
-  return Response.json({ items: results, next: last && `${last.createdAt}_${last.id}` })
+  const items = results.map((item) => ({ ...item, saved: Boolean(item.saved) }))
+  return Response.json({ items, next: last && `${last.createdAt}_${last.id}` })
 }
 
 async function startUpload(request: Request, env: Env, viewer: Viewer) {
@@ -213,14 +233,16 @@ async function serve(request: Request, url: URL, env: Env, key: string) {
     return exists ? error("That part of the file doesn't exist", 416) : error('Not found', 404)
   }
 
+  const isDownload = url.searchParams.has('download')
   const headers = new Headers({
     etag: object.httpEtag,
     'accept-ranges': 'bytes',
-    'cache-control': 'private, max-age=31536000, immutable',
+    // A download answered from the browser's cache would never be marked as saved.
+    'cache-control': isDownload ? 'no-store' : 'private, max-age=31536000, immutable',
     'x-content-type-options': 'nosniff',
   })
   object.writeHttpMetadata(headers)
-  if (!url.searchParams.has('download')) headers.delete('content-disposition')
+  if (!isDownload) headers.delete('content-disposition')
   if (!('body' in object)) return new Response(null, { status: 304, headers })
   if (!ranged) return new Response(object.body, { headers })
 

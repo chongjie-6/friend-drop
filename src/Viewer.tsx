@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, isHeic, messageOf, type Album, type Media } from './api.ts'
 import { SHARE_LIMIT } from './batch.ts'
-import { fetchFile, originalOf, usesShareSheet } from './save.ts'
+import { fetchFile, originalOf, share, usesShareSheet } from './save.ts'
 
 type Props = {
   items: Media[]
@@ -12,11 +12,12 @@ type Props = {
   onClose: () => void
   onMoved: (id: string, albumId: string | null) => void
   onDeleted: (id: string) => void
+  onSaved: (items: Media[]) => void
   onNearEnd: () => void
 }
 
 export default function Viewer(props: Props) {
-  const { items, albums, startId, hrefOf, canEdit, onClose, onMoved, onDeleted, onNearEnd } = props
+  const { items, albums, startId, hrefOf, canEdit, onClose, onMoved, onDeleted, onSaved, onNearEnd } = props
   const dialog = useRef<HTMLDialogElement>(null)
   const strip = useRef<HTMLUListElement>(null)
   const [currentId, setCurrentId] = useState(startId)
@@ -96,7 +97,7 @@ export default function Viewer(props: Props) {
       </ul>
       {error && <p className="error" role="alert">{error}</p>}
       <div className="bar">
-        <Save key={item.id} item={item} onError={setError} />
+        <Save key={item.id} item={item} onSaved={() => onSaved([item])} onError={setError} />
         {canEdit(item) && (
           <>
             <select aria-label="Album" value={item.albumId ?? ''} onChange={(e) => move(e.target.value || null)}>
@@ -130,11 +131,14 @@ function Slide({ item }: { item: Media }) {
   return <img src={src} alt={`Photo from ${item.ownerName}`} onError={() => setFailed(true)} />
 }
 
-function Save({ item, onError }: { item: Media; onError: (message: string) => void }) {
+type SaveProps = { item: Media; onSaved: () => void; onError: (message: string) => void }
+
+function Save({ item, onSaved, onError }: SaveProps) {
   const [state, setState] = useState<'idle' | 'loading' | File>('idle')
 
+  const label = item.saved ? 'Save again' : 'Save'
   if (!usesShareSheet || item.size > SHARE_LIMIT) {
-    return <a className="button" href={`${originalOf(item)}?download`} download={item.name}>Save</a>
+    return <a className="button" href={`${originalOf(item)}?download`} download={item.name} onClick={onSaved}>{label}</a>
   }
 
   async function save() {
@@ -145,7 +149,8 @@ function Save({ item, onError }: { item: Media; onError: (message: string) => vo
         file = (await fetchFile(item)) ?? undefined
         if (!file) throw new Error('Deleted')
       }
-      await navigator.share({ files: [file] })
+      await share([item], [file])
+      onSaved()
       setState('idle')
     } catch (e) {
       const name = e instanceof DOMException ? e.name : ''
@@ -158,7 +163,7 @@ function Save({ item, onError }: { item: Media; onError: (message: string) => vo
 
   return (
     <button type="button" disabled={state === 'loading'} onClick={save}>
-      {state === 'loading' ? 'Getting it ready…' : state instanceof File ? 'Ready, tap to save' : 'Save'}
+      {state === 'loading' ? 'Getting it ready…' : state instanceof File ? 'Ready, tap to save' : label}
     </button>
   )
 }

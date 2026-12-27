@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import { flushSync } from 'react-dom'
 import { api, ApiError, messageOf, type Album, type Me, type Media, type Page } from './api.ts'
 import { nextBatch, SHARE_LIMIT } from './batch.ts'
-import { download, fetchFile, usesShareSheet } from './save.ts'
+import { download, fetchFile, share, usesShareSheet } from './save.ts'
 import { uploadAll } from './upload.ts'
 import Viewer from './Viewer.tsx'
 
@@ -29,6 +29,7 @@ export default function Library({ me, albumId, openId, onSessionChange }: Props)
   const canEdit = (thing: { ownerId: string }) => me.isAdmin || thing.ownerId === me.id
   const editable = album && canEdit(album) ? album : undefined
   const hasItems = Boolean(page?.items.length)
+  const allSaved = page && !page.next && page.items.every((item) => item.saved)
   const chosen = page?.items.filter((item) => selected?.has(item.id)) ?? []
   const older = (before: string) => api<Page>(`media?${new URLSearchParams({ ...inAlbum, before })}`)
   const hrefOf = (id: string) => `#${new URLSearchParams({ ...inAlbum, photo: id })}`
@@ -71,10 +72,11 @@ export default function Library({ me, albumId, openId, onSessionChange }: Props)
     }
   }
 
-  async function selectAll() {
+  async function selectAll(onlyNew: boolean) {
     if (!page) return
     let { items, next } = page
-    setSelected(new Set(items.map((item) => item.id)))
+    const pick = (items: Media[]) => new Set(items.filter((item) => !(onlyNew && item.saved)).map((item) => item.id))
+    setSelected(pick(items))
     setFinding(true)
     try {
       while (next) {
@@ -83,7 +85,7 @@ export default function Library({ me, albumId, openId, onSessionChange }: Props)
         next = more.next
       }
       setPage({ items, next })
-      setSelected((selected) => selected && new Set(items.map((item) => item.id)))
+      setSelected((selected) => selected && pick(items))
     } catch (e) {
       fail(e)
     }
@@ -103,8 +105,14 @@ export default function Library({ me, albumId, openId, onSessionChange }: Props)
     options.current?.focus()
   }
 
+  function markSaved(saved: Media[]) {
+    const ids = new Set(saved.map((item) => item.id))
+    setPage((page) => page && { ...page, items: page.items.map((item) => (ids.has(item.id) ? { ...item, saved: true } : item)) })
+  }
+
   function onSaved(saved: Media[]) {
     setErrors([])
+    markSaved(saved)
     setSelected((selected) => {
       const left = new Set(selected)
       saved.forEach((item) => left.delete(item.id))
@@ -149,7 +157,7 @@ export default function Library({ me, albumId, openId, onSessionChange }: Props)
         <header>
           <button type="button" autoFocus onClick={stopSelecting}>Cancel</button>
           <h1 className="title" role="status">{chosen.length} selected</h1>
-          <button type="button" onClick={selectAll}>Select all</button>
+          <button type="button" onClick={() => selectAll(false)}>Select all</button>
         </header>
       ) : (
         <header>
@@ -172,7 +180,7 @@ export default function Library({ me, albumId, openId, onSessionChange }: Props)
                 {hasItems && (
                   <>
                     <button type="button" onClick={() => setSelected(new Set())}>Select photos</button>
-                    <button type="button" onClick={selectAll}>Save all</button>
+                    <button type="button" onClick={() => selectAll(true)}>Save all</button>
                   </>
                 )}
                 {editable && (
@@ -246,10 +254,19 @@ export default function Library({ me, albumId, openId, onSessionChange }: Props)
             )
           }
           onDeleted={(id) => setPage((page) => page && { ...page, items: page.items.filter((item) => item.id !== id) })}
+          onSaved={markSaved}
           onNearEnd={loadMore}
         />
       )}
-      {selected && <SaveButton items={chosen} finding={finding} onSaved={onSaved} onError={(e) => setErrors([e])} />}
+      {selected && (
+        <SaveButton
+          items={chosen}
+          hint={allSaved ? "You've saved everything here" : 'Tap photos to select them'}
+          finding={finding}
+          onSaved={onSaved}
+          onError={(e) => setErrors([e])}
+        />
+      )}
       <div hidden={!!selected}>
         <AddButton
           albumId={albumId}
@@ -278,7 +295,17 @@ function Tile({ item, href, onOpen, selected, onToggle }: TileProps) {
           <img src={`/api/media/${item.id}/thumb`} alt="" loading="lazy" onError={() => setMissing(true)} />
         )}
       </a>
-      {selected !== undefined && <input type="checkbox" aria-label={label} checked={selected} onChange={onToggle} />}
+      {selected !== undefined && (
+        <>
+          <input
+            type="checkbox"
+            aria-label={item.saved ? `${label}, saved` : label}
+            checked={selected}
+            onChange={onToggle}
+          />
+          {item.saved && <span className="saved" aria-hidden="true">Saved</span>}
+        </>
+      )}
     </li>
   )
 }
@@ -310,12 +337,13 @@ const DOWNLOAD_GAP = 300
 
 type SaveProps = {
   items: Media[]
+  hint: string
   finding: boolean
   onSaved: (items: Media[]) => void
   onError: (message: string) => void
 }
 
-function SaveButton({ items, finding, onSaved, onError }: SaveProps) {
+function SaveButton({ items, hint, finding, onSaved, onError }: SaveProps) {
   const [progress, setProgress] = useState<{ done: number; of: number }>()
   const [ready, setReady] = useState<{ ids: string; files: File[] }>()
   const stop = useRef<AbortController>(null)
@@ -351,7 +379,7 @@ function SaveButton({ items, finding, onSaved, onError }: SaveProps) {
           }
         }
         try {
-          if (loaded.length) await navigator.share({ files: loaded })
+          if (loaded.length) await share(batch, loaded)
         } catch (e) {
           if (!(e instanceof DOMException && /^(NotAllowed|Abort)Error$/.test(e.name))) throw e
           return setReady({ ids: idsOf(batch), files: loaded })
@@ -379,7 +407,7 @@ function SaveButton({ items, finding, onSaved, onError }: SaveProps) {
   }
 
   let label = `Save ${countOf(items.length)}, ${sizeOf(items.reduce((sum, item) => sum + item.size, 0))}`
-  if (!items.length) label = 'Tap photos to select them'
+  if (!items.length) label = hint
   if (files) label = batch.length < items.length ? `Tap to save ${batch.length} of ${items.length}` : 'Ready, tap to save'
   if (finding) label = 'Finding everything…'
   if (progress) label = `${usesShareSheet ? 'Getting ready' : 'Saving'}, ${progress.done + 1} of ${progress.of}`
