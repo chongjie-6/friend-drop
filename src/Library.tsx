@@ -97,19 +97,21 @@ export default function Library({ me, albumId, onSessionChange }: Props) {
     <>
       <header>
         {albumId ? <a href="#">Back</a> : <h1>Photos</h1>}
-        {albumId && <h1>{album?.name}</h1>}
+        {album && canEdit(album) && (
+          <div className="tools">
+            <button type="button" className="quiet" onClick={() => rename(album)}>Rename</button>
+            <button type="button" className="quiet" aria-label="Delete album" onClick={() => removeAlbum(album)}>
+              Delete
+            </button>
+          </div>
+        )}
         {!albumId && <a href="#account">
           Account
           {me.waiting > 0 && <span className="badge" aria-label={`${me.waiting} waiting for approval`}>{me.waiting}</span>}
         </a>}
       </header>
       <main>
-        {album && canEdit(album) && (
-          <div className="tools">
-            <button type="button" className="quiet" onClick={() => rename(album)}>Rename</button>
-            <button type="button" className="quiet" onClick={() => removeAlbum(album)}>Delete album</button>
-          </div>
-        )}
+        {albumId && <h1 className="title">{album?.name}</h1>}
         {!albumId && albums && (
           <ul className="albums">
             {albums.map((album) => (
