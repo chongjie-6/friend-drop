@@ -152,7 +152,8 @@ header > h1:first-child {
   display: grid;
 }
 
-.menu button {
+.menu button,
+.menu .button {
   justify-content: flex-start;
   border-radius: 10px;
   background: none;
@@ -161,6 +162,15 @@ header > h1:first-child {
 
 .menu .danger {
   color: var(--danger);
+}
+
+.menu label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 0 4px 0 18px;
+  font-weight: 700;
 }
 
 /* Albums look like the paper envelopes prints come in, thumb notch included */
@@ -554,6 +564,11 @@ main:has(.grid, .albums) {
   border: 0;
   background: #000;
   color: #fff;
+  color-scheme: dark;
+  --ink: #fff;
+  --paper: #1d1a14;
+  --line: #3b372f;
+  --danger: #ff8a80;
 }
 
 .viewer[open] {
@@ -570,9 +585,10 @@ main:has(.grid, .albums) {
 }
 
 .viewer .bar p {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
-  text-align: right;
+  text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -583,43 +599,26 @@ main:has(.grid, .albums) {
   font-size: 14px;
 }
 
-.viewer button {
+.viewer .bar > button {
   background: none;
-  color: #fff;
-}
-
-.viewer .bar:first-child button {
-  white-space: nowrap;
-}
-
-.viewer .bar:last-child > :first-child {
-  background: var(--lab);
-  color: var(--on-lab);
+  color: inherit;
 }
 
 .viewer select {
   min-width: 0;
+  max-width: 160px;
   height: 44px;
   padding: 0 8px;
   border: 0;
   border-radius: 8px;
-  background: #2b2822;
+  background: #3b372f;
   color: #fff;
   font: inherit;
   text-overflow: ellipsis;
 }
 
-.viewer .danger,
 .viewer .error {
-  color: #ff8a80;
-}
-
-.viewer .error {
-  padding: 0 16px;
-}
-
-.viewer :focus-visible {
-  outline-color: #fff;
+  padding: 8px 16px;
 }
 
 .strip {

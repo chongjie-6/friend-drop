@@ -1,6 +1,6 @@
 # Shared photos
 
-A private, non-commercial site for a group of friends to share photos and videos between iPhones and Android phones. People sign in with Google, you approve them, and everyone approved can view, add and save, one at a time, a selection or everything at once. The site remembers what each person has saved, so **Save all** skips it next time. Once approved, anyone can also set a password on their Account page, for places where Google is blocked. You can delete anything; everyone else can delete only the photos and videos they added. An album shows its newest photo on the home screen until you or whoever made it opens another and taps **Set as cover**.
+A private, non-commercial site for a group of friends to share photos and videos between iPhones and Android phones. People sign in with Google, you approve them, and everyone approved can view, add and save, one at a time, a selection or everything at once. The site remembers what each person has saved, so **Save all** skips it next time. Once approved, anyone can also set a password on their Account page, for places where Google is blocked. You can delete anything; everyone else can delete only the photos and videos they added. An album shows its newest photo on the home screen until you or whoever made it opens another, taps **⋯** and then **Set as cover**.
 
 It runs on Cloudflare's free plan: a Worker for the site and API, D1 for the database, R2 for the files, Images for converting photos and Media Transformations for video thumbnails.
 
@@ -26,7 +26,7 @@ npx wrangler d1 migrations apply DB --local
 npm run dev
 ```
 
-Local files and data stay on your computer. The local image converter can't read HEIC, so those photos only show up locally if your browser can open them. Cloudflare's video service doesn't run locally either, so video thumbnails depend on your browser there.
+Local files and data stay on your computer, with one exception below. The local image converter can't read HEIC, so those photos only show up locally if your browser can open them. The exception is a video thumbnail your browser can't make: Cloudflare's video service has no local version, so that video is sent to your Cloudflare account to make one.
 
 ```sh
 npm test
