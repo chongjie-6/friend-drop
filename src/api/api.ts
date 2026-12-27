@@ -10,7 +10,8 @@ export type Me = {
   canSetPassword: boolean
 }
 
-export type Person = { id: string; name: string; email: string; approved: boolean }
+/** Someone who's neither approved nor removed is still waiting. */
+export type Person = { id: string; name: string; email: string; approved: boolean; removed: boolean }
 
 export type Media = {
   id: string

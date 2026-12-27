@@ -13,7 +13,7 @@ export default function People({ onChange }: { onChange: () => void }) {
     if (!approved && !confirm(`Remove ${person.name}? They won't see anything until you approve them again.`)) return
     try {
       await api(`people/${person.id}`, 'PATCH', { approved })
-      setPeople((people) => people?.map((p) => (p.id === person.id ? { ...p, approved } : p)))
+      setPeople((people) => people?.map((p) => (p.id === person.id ? { ...p, approved, removed: !approved } : p)))
       setError('')
       onChange()
     } catch (e) {
@@ -21,23 +21,26 @@ export default function People({ onChange }: { onChange: () => void }) {
     }
   }
 
-  const list = (approved: boolean) =>
-    people
-      ?.filter((person) => person.approved === approved)
-      .map((person) => (
-        <li key={person.id}>
-          <div>
-            <p className="name">{person.name}</p>
-            <p>{person.email}</p>
-          </div>
-          <button type="button" className={approved ? 'quiet' : ''} onClick={() => setApproved(person, !approved)}>
-            {approved ? 'Remove' : 'Approve'}
-          </button>
-        </li>
-      ))
+  const list = (isListed: (person: Person) => boolean) =>
+    people?.filter(isListed).map((person) => (
+      <li key={person.id}>
+        <div>
+          <p className="name">{person.name}</p>
+          <p>{person.email}</p>
+        </div>
+        <button
+          type="button"
+          className={person.approved ? 'quiet' : ''}
+          onClick={() => setApproved(person, !person.approved)}
+        >
+          {person.approved ? 'Remove' : 'Approve'}
+        </button>
+      </li>
+    ))
 
-  const waiting = list(false)
-  const approved = list(true)
+  const waiting = list((person) => !person.approved && !person.removed)
+  const approved = list((person) => person.approved)
+  const removed = list((person) => person.removed)
 
   return (
     <>
@@ -56,6 +59,12 @@ export default function People({ onChange }: { onChange: () => void }) {
             <section>
               <h2>Approved</h2>
               <ul>{approved}</ul>
+            </section>
+          ) : null}
+          {removed?.length ? (
+            <section>
+              <h2>Removed</h2>
+              <ul>{removed}</ul>
             </section>
           ) : null}
         </>

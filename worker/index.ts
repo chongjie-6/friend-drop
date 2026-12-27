@@ -68,7 +68,7 @@ type Me = { id: string; name: string; email: string; isAdmin: boolean; approved:
 
 async function getMe(env: Env, me: Me, session: { createdAt: Date }) {
   const waiting = me.isAdmin
-    ? await env.DB.prepare(`select count(*) as n from user where approved = 0 and ${FRIENDS}`)
+    ? await env.DB.prepare(`select count(*) as n from user where approved = 0 and removed = 0 and ${FRIENDS}`)
         .bind(env.ADMIN_EMAIL)
         .first<number>('n')
     : 0
@@ -97,17 +97,19 @@ async function handlePeople(request: Request, path: string, env: Env) {
 
 async function listPeople(env: Env) {
   const { results } = await env.DB.prepare(
-    `select id, name, email, approved from user where ${FRIENDS} order by createdAt desc`,
+    `select id, name, email, approved, removed from user where ${FRIENDS} order by createdAt desc`,
   )
     .bind(env.ADMIN_EMAIL)
-    .all<{ approved: number }>()
-  return Response.json(results.map((person) => ({ ...person, approved: person.approved === 1 })))
+    .all<{ approved: number; removed: number }>()
+  return Response.json(
+    results.map((person) => ({ ...person, approved: person.approved === 1, removed: person.removed === 1 })),
+  )
 }
 
 async function setApproved(request: Request, env: Env, id: string) {
   const body = await readBody<{ approved?: unknown }>(request)
   if (typeof body?.approved !== 'boolean') return error('Send approved as true or false', 400)
-  const { meta } = await env.DB.prepare('update user set approved = ? where id = ? and emailVerified = 1')
+  const { meta } = await env.DB.prepare('update user set approved = ?1, removed = 1 - ?1 where id = ?2 and emailVerified = 1')
     .bind(body.approved ? 1 : 0, id)
     .run()
   return meta.changes ? Response.json({ approved: body.approved }) : error('Not found', 404)
