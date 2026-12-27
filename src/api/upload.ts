@@ -22,6 +22,7 @@ export type Upload = {
   albumId: string | null
   id?: string
   partBytes: number
+  /** What the site replied to each chunk, with gaps for the ones it doesn't have yet. */
   parts: unknown[]
   sent: number
 }
@@ -86,15 +87,46 @@ async function uploadOne(upload: Upload, onProgress: () => void) {
     if (!started.partBytes) return false
     Object.assign(upload, started)
   }
-  while (upload.sent < file.size) {
-    const chunk = file.slice(upload.sent, upload.sent + upload.partBytes)
-    parts.push(await retry(() => api(`media/${upload.id}/parts/${parts.length + 1}`, 'PUT', chunk)))
-    upload.sent += chunk.size
-    onProgress()
+  const count = Math.ceil(file.size / upload.partBytes)
+  const missing = Array.from({ length: count }, (_, index) => index).filter((index) => !parts[index])
+  async function sendMissing() {
+    for (let index = missing.shift(); index !== undefined; index = missing.shift()) {
+      const start = index * upload.partBytes
+      const chunk = file.slice(start, start + upload.partBytes)
+      try {
+        parts[index] = await retry(() => inTurn(() => api(`media/${upload.id}/parts/${index + 1}`, 'PUT', chunk)))
+      } catch (error) {
+        missing.length = 0
+        throw error
+      }
+      upload.sent += chunk.size
+      onProgress()
+    }
   }
+  // Waits for every chunk to settle, so none is still on its way when the file is tried again or thrown away.
+  const lanes = await Promise.allSettled(Array.from({ length: CHUNKS_AT_ONCE }, sendMissing))
+  const failed = lanes.find((lane) => lane.status === 'rejected')
+  if (failed) throw failed.reason
   await retry(() => api(`media/${upload.id}/complete`, 'POST', parts))
   await sendCopies(upload.id!, file, type).catch(() => {})
   return true
+}
+
+const CHUNKS_AT_ONCE = 4
+let sending = 0
+const waiting: (() => void)[] = []
+
+/** Holds a chunk back until fewer than four are on their way, across all files. */
+async function inTurn<T>(send: () => Promise<T>) {
+  if (sending === CHUNKS_AT_ONCE) await new Promise<void>((resolve) => waiting.push(resolve))
+  else sending++
+  try {
+    return await send()
+  } finally {
+    const next = waiting.shift()
+    if (next) next()
+    else sending--
+  }
 }
 
 const isRefusal = (error: unknown) => error instanceof ApiError && (error.status < 500 || error.status === 507)
