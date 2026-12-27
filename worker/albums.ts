@@ -5,17 +5,27 @@ export async function handleAlbums(request: Request, url: URL, env: Env, viewer:
   const id = url.pathname.split('/')[3]
 
   if (!id) {
-    if (request.method === 'GET') return list(env)
-    if (request.method === 'POST') return create(request, env, viewer)
-    return error('Not found', 404)
+    switch (request.method) {
+      case 'GET':
+        return list(env)
+      case 'POST':
+        return create(request, env, viewer)
+      default:
+        return error('Not found', 404)
+    }
   }
 
   const album = await env.DB.prepare('select ownerId from album where id = ?').bind(id).first<{ ownerId: string }>()
   if (!album || !mayEdit(viewer, album)) return error('Not found', 404)
 
-  if (request.method === 'PATCH') return update(request, env, id)
-  if (request.method === 'DELETE') return remove(env, viewer, id)
-  return error('Not found', 404)
+  switch (request.method) {
+    case 'PATCH':
+      return update(request, env, id)
+    case 'DELETE':
+      return remove(env, viewer, id)
+    default:
+      return error('Not found', 404)
+  }
 }
 
 async function list(env: Env) {

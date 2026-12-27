@@ -60,9 +60,14 @@ export async function handleMedia(request: Request, url: URL, env: Env, ctx: Exe
   const route = `${request.method} ${action ?? ''}`
 
   if (!id) {
-    if (request.method === 'GET') return list(url, env, viewer)
-    if (request.method === 'POST') return startUpload(request, env, viewer)
-    return error('Not found', 404)
+    switch (request.method) {
+      case 'GET':
+        return list(url, env, viewer)
+      case 'POST':
+        return startUpload(request, env, viewer)
+      default:
+        return error('Not found', 404)
+    }
   }
   if (id === 'saved' && request.method === 'POST') return receiveSaved(request, env, viewer)
   if (route === 'GET original') return serveOriginal(request, url, env, viewer, id)
@@ -71,11 +76,17 @@ export async function handleMedia(request: Request, url: URL, env: Env, ctx: Exe
   const media = await env.DB.prepare('select * from media where id = ?').bind(id).first<Media>()
   if (!media || !mayEdit(viewer, media)) return error('Not found', 404)
 
-  if (route === 'PUT parts') return uploadPart(request, env, media, Number(part))
-  if (route === 'POST complete') return completeUpload(request, env, ctx, media)
   if (request.method === 'PUT' && isCopy(action)) return receiveCopy(request, env, media, action)
-  if (route === 'DELETE ') return remove(env, media)
-  return error('Not found', 404)
+  switch (route) {
+    case 'PUT parts':
+      return uploadPart(request, env, media, Number(part))
+    case 'POST complete':
+      return completeUpload(request, env, ctx, media)
+    case 'DELETE ':
+      return remove(env, media)
+    default:
+      return error('Not found', 404)
+  }
 }
 
 /** Ignores anything that has been deleted since. */
