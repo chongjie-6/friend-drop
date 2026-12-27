@@ -63,7 +63,11 @@ export async function handleMedia(request: Request, url: URL, env: Env, viewer: 
   if (route === 'POST complete') return completeUpload(request, env, media)
   if (request.method === 'PUT' && isCopy(action)) return receiveCopy(request, env, media, action)
   if (route === 'PATCH ') return move(request, env, media)
-  if (route === 'DELETE ') return remove(env, media)
+  if (route === 'DELETE ') {
+    // Phones clean up after their own failed uploads.
+    if (!viewer.isAdmin && !media.uploadId) return error('Only the admin can delete', 403)
+    return remove(env, media)
+  }
   return error('Not found', 404)
 }
 
@@ -106,7 +110,7 @@ async function startUpload(request: Request, env: Env, viewer: Viewer) {
   ])
   if (!meta.changes) {
     await upload.abort()
-    return error('Storage is full. Delete something to make room.', 507)
+    return error('Storage is full until the admin deletes something.', 507)
   }
   return Response.json({ id, partBytes: PART_BYTES }, { status: 201 })
 }

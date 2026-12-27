@@ -47,6 +47,7 @@ test('friends group photos into albums, and deleting an album keeps its photos',
   assert.equal((await tom.send(`albums/${beach}`, 'PATCH', { name: 'Mine' })).status, 404)
   assert.equal((await tom.send(`albums/${beach}`, 'DELETE')).status, 404)
   assert.equal((await maya.send(`albums/${beach}`, 'PATCH', { name: 'Bondi' })).status, 200)
+  assert.equal((await maya.send(`albums/${beach}`, 'DELETE')).status, 403, 'not even an album you made')
   assert.equal((await owner.send(`albums/${beach}`, 'DELETE')).status, 200)
   assert.deepEqual(await (await tom.send('albums')).json(), [])
   assert.deepEqual(await photosIn(), [loose, inBeach].sort())

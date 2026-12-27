@@ -79,10 +79,10 @@ test('a big video arrives in parts and plays back in ranges for a friend', async
 
   const again = await tom.send(`media/${id}/original`, 'GET', undefined, { 'if-none-match': whole.headers.get('etag')! })
   assert.equal(again.status, 304)
-  await maya.send(`media/${id}`, 'DELETE')
+  await owner.send(`media/${id}`, 'DELETE')
 })
 
-test('only the uploader or the owner can delete, and deleting frees the space', async () => {
+test('only the owner can delete, and deleting frees the space', async () => {
   const before = await used()
   const first = await upload(maya, randomBytes(1000), 'a.jpg', 'image/jpeg')
   const second = await upload(maya, randomBytes(2000), 'b.jpg', 'image/jpeg')
@@ -93,7 +93,9 @@ test('only the uploader or the owner can delete, and deleting frees the space', 
   assert.equal((await tom.send(`media/${first}`, 'DELETE')).status, 404)
   assert.equal((await tom.send(`media/${first}/thumb`, 'PUT', randomBytes(9), { 'content-type': 'image/jpeg' })).status, 404)
 
-  assert.equal((await maya.send(`media/${first}`, 'DELETE')).status, 200)
+  assert.equal((await maya.send(`media/${first}`, 'DELETE')).status, 403, 'not even something you added')
+  assert.equal((await tom.send(`media/${first}/original`)).status, 200)
+  assert.equal((await owner.send(`media/${first}`, 'DELETE')).status, 200)
   assert.equal((await owner.send(`media/${second}`, 'DELETE')).status, 200)
   assert.equal((await tom.send(`media/${first}/original`)).status, 404)
   assert.equal((await tom.send(`media/${first}/thumb`)).status, 404)
@@ -122,8 +124,8 @@ test("photos get a JPEG copy even when the uploader's phone can't make one", asy
 
   const video = await upload(maya, randomBytes(50))
   assert.equal((await tom.send(`media/${video}/thumb`)).status, 404)
-  await maya.send(`media/${id}`, 'DELETE')
-  await maya.send(`media/${video}`, 'DELETE')
+  await owner.send(`media/${id}`, 'DELETE')
+  await owner.send(`media/${video}`, 'DELETE')
   assert.equal(await used(), before)
   assert.equal((await app.env.BUCKET.list()).objects.length, 0)
 })
@@ -142,7 +144,7 @@ test('unfinished, wrong-sized and unsupported uploads never show up', async () =
   assert.equal((await maya.send(`media/${id}/complete`, 'POST', [])).status, 409)
   assert.equal((await list(maya)).items.length, 0)
 
-  assert.equal((await maya.send(`media/${id}`, 'DELETE')).status, 200)
+  assert.equal((await maya.send(`media/${id}`, 'DELETE')).status, 200, 'phones clean up their own failed uploads')
   assert.equal(await used(), 0)
 })
 
