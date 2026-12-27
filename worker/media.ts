@@ -1,3 +1,4 @@
+import { CONVERTIBLE, hasView, isHeic, sendsView } from '../src/view.ts'
 import { albumExists } from './albums.ts'
 import { error, type Viewer } from './http.ts'
 
@@ -23,7 +24,6 @@ const COPIES = {
   thumb: { maxBytes: 1024 * 1024, transform: { width: 480, height: 480, fit: 'cover' } },
   view: { maxBytes: 10 * 1024 * 1024, transform: { width: 2560, height: 2560, fit: 'scale-down' } },
 } satisfies Record<string, { maxBytes: number; transform: ImageTransform }>
-const IMAGES_INPUT_BYTES = 20 * 1024 * 1024
 
 type Copy = keyof typeof COPIES
 
@@ -44,7 +44,7 @@ const originalKey = (id: string) => `original/${id}`
 const copyKey = (id: string, copy: Copy) => `${copy}/${id}`
 const isCopy = (action: string): action is Copy => Object.hasOwn(COPIES, action)
 
-export async function handleMedia(request: Request, url: URL, env: Env, viewer: Viewer) {
+export async function handleMedia(request: Request, url: URL, env: Env, ctx: ExecutionContext, viewer: Viewer) {
   const [id, action, part] = url.pathname.split('/').slice(3)
   const route = `${request.method} ${action ?? ''}`
 
@@ -70,7 +70,7 @@ export async function handleMedia(request: Request, url: URL, env: Env, viewer: 
   if (!media || !(media.ownerId === viewer.id || viewer.isAdmin)) return error('Not found', 404)
 
   if (route === 'PUT parts') return uploadPart(request, env, media, Number(part))
-  if (route === 'POST complete') return completeUpload(request, env, media)
+  if (route === 'POST complete') return completeUpload(request, env, ctx, media)
   if (request.method === 'PUT' && isCopy(action)) return receiveCopy(request, env, media, action)
   if (route === 'PATCH ') return move(request, env, media)
   if (route === 'DELETE ') return remove(env, media)
@@ -161,7 +161,7 @@ async function uploadPart(request: Request, env: Env, media: Media, part: number
   return Response.json({ partNumber: part, etag })
 }
 
-async function completeUpload(request: Request, env: Env, media: Media) {
+async function completeUpload(request: Request, env: Env, ctx: ExecutionContext, media: Media) {
   if (!media.uploadId) return Response.json({ id: media.id })
   const parts = await request.json<R2UploadedPart[]>().catch(() => null)
   if (!Array.isArray(parts)) return error('Send the list of parts', 400)
@@ -173,6 +173,7 @@ async function completeUpload(request: Request, env: Env, media: Media) {
   if (object?.size !== media.size) return error("The upload didn't finish. Try again.", 409)
 
   await env.DB.prepare('update media set uploadId = null where id = ?').bind(media.id).run()
+  if (hasView(media) && !sendsView(media)) ctx.waitUntil(makeCopy(env, media.id, 'view'))
   return Response.json({ id: media.id })
 }
 
@@ -187,31 +188,36 @@ async function receiveCopy(request: Request, env: Env, media: Media, copy: Copy)
 async function saveCopy(env: Env, id: string, copy: Copy, jpeg: ArrayBuffer) {
   const replaced = await env.BUCKET.head(copyKey(id, copy))
   await env.BUCKET.put(copyKey(id, copy), jpeg, { httpMetadata: { contentType: 'image/jpeg' } })
-  await env.DB.prepare('update media set extraBytes = extraBytes + ? where id = ?')
+  const { meta } = await env.DB.prepare('update media set extraBytes = extraBytes + ? where id = ?')
     .bind(jpeg.byteLength - (replaced?.size ?? 0), id)
     .run()
+  if (!meta.changes) await env.BUCKET.delete(copyKey(id, copy))
 }
 
-/** Serves a copy, first having Cloudflare make it if the uploader's phone couldn't. */
+/** Serves a copy, first making it if that hasn't happened yet. */
 async function serveCopy(request: Request, url: URL, env: Env, id: string, copy: Copy) {
   const saved = await serve(request, url, env, copyKey(id, copy))
-  if (saved.status !== 404) return saved
+  if (saved.status !== 404 || !(await makeCopy(env, id, copy))) return saved
+  return serve(request, url, env, copyKey(id, copy))
+}
 
+/** Has Cloudflare make a copy from the original. Resolves to false if it can't. */
+async function makeCopy(env: Env, id: string, copy: Copy) {
   const original = await env.BUCKET.get(originalKey(id))
   const type = original?.httpMetadata?.contentType ?? ''
-  if (!original || !type.startsWith('image/') || original.size > IMAGES_INPUT_BYTES) return saved
+  if (!original || !type.startsWith('image/') || original.size > CONVERTIBLE) return false
   // Only HEIC photos need a view copy to be seen at all, so the rest go without once storage is full.
-  if (copy === 'view' && !/hei[cf]$/.test(type) && (await isFull(env))) return saved
+  if (copy === 'view' && !isHeic(type) && (await isFull(env))) return false
   try {
     const result = await env.IMAGES.input(original.body)
       .transform(COPIES[copy].transform)
       .output({ format: 'image/jpeg', quality: 80 })
     await saveCopy(env, id, copy, await result.response().arrayBuffer())
+    return true
   } catch (e) {
     console.error(`Couldn't make the ${copy} for ${id}`, e)
-    return saved
+    return false
   }
-  return serve(request, url, env, copyKey(id, copy))
 }
 
 const isFull = async (env: Env) =>
@@ -238,8 +244,10 @@ async function abort(env: Env, { id, uploadId }: Pick<Media, 'id' | 'uploadId'>)
 
 async function remove(env: Env, media: Media) {
   await abort(env, media)
-  await env.BUCKET.delete([originalKey(media.id), copyKey(media.id, 'thumb'), copyKey(media.id, 'view')])
+  await env.BUCKET.delete(originalKey(media.id))
   await env.DB.prepare('delete from media where id = ?').bind(media.id).run()
+  // Copies go last, since one may still have been on its way while the row was there.
+  await env.BUCKET.delete([copyKey(media.id, 'thumb'), copyKey(media.id, 'view')])
   return Response.json({ id: media.id })
 }
 

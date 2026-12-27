@@ -2,7 +2,7 @@
 
 A private, non-commercial site for a group of friends to share photos and videos between iPhones and Android phones. People sign in with Google, you approve them, and everyone approved can view, add and save, one at a time, a selection or everything at once. The site remembers what each person has saved, so **Save all** skips it next time. Once approved, anyone can also set a password on their Account page, for places where Google is blocked. You can delete anything; everyone else can delete only the photos and videos they added.
 
-It runs on Cloudflare's free plan: a Worker for the site and API, D1 for the database, R2 for the files and Images for converting HEIC photos.
+It runs on Cloudflare's free plan: a Worker for the site and API, D1 for the database, R2 for the files and Images for converting photos.
 
 ## Put it on a Home Screen
 
@@ -52,6 +52,6 @@ Then open the site, sign in with your `ADMIN_EMAIL` account, and send friends th
 - Uploads stop at 9.5 GB in total, just under R2's free 10 GB. To go higher, raise `STORAGE_BYTES` in `worker/media.ts`; Cloudflare bills storage past 10 GB.
 - If an upload loses its connection, **Try again** carries on from where it stopped, as long as the site stays open. If the phone closes it, pick the same files again: anything you'd already added is skipped.
 - Videos are stored and played as they were filmed. If a phone can't play a friend's video in the browser, saving it still works.
-- Big photos open as a lighter copy so they load quickly. **Save** always gets the original.
+- Big photos open as a lighter copy so they load quickly. **Save** always gets the original. Cloudflare makes 5,000 of these a month for free; after that, new ones open as the original until the next month.
 - HEIC photos over 20 MB can't be converted by Cloudflare, so other phones only see them if the uploading phone could read them.
 - Shared photos keep their location data.
