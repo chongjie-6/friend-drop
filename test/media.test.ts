@@ -5,7 +5,7 @@ import { read, startApp } from './helpers.ts'
 
 const MB = 1024 * 1024
 type Friend = Awaited<ReturnType<Awaited<ReturnType<typeof startApp>>['signIn']>>
-type List = { items: { id: string; name: string; ownerName: string }[]; next: string | null }
+type List = { items: { id: string; name: string; ownerName: string; saved: boolean }[]; next: string | null }
 
 let app: Awaited<ReturnType<typeof startApp>>
 let maya: Friend
@@ -99,6 +99,29 @@ test('only the uploader or the owner can delete, and deleting frees the space', 
   assert.equal((await tom.send(`media/${first}/thumb`)).status, 404)
   assert.equal(await used(), before)
   assert.equal((await app.env.BUCKET.list()).objects.length, 0)
+})
+
+test('each person can tell which items they have already saved', async () => {
+  const first = await upload(maya, randomBytes(10), 'a.jpg', 'image/jpeg')
+  const second = await upload(maya, randomBytes(10), 'b.jpg', 'image/jpeg')
+  const savedBy = async (friend: Friend) => (await list(friend)).items.filter((item) => item.saved).map((item) => item.id)
+
+  await bytesOf(await tom.send(`media/${first}/original`))
+  assert.deepEqual(await savedBy(tom), [], "looking isn't saving")
+  const download = await tom.send(`media/${first}/original?download`)
+  assert.equal(download.headers.get('cache-control'), 'no-store', 'a cached download would go unnoticed')
+  await bytesOf(download)
+  assert.deepEqual(await savedBy(tom), [first])
+  assert.deepEqual(await savedBy(maya), [], 'one person saving says nothing about the others')
+
+  assert.equal((await maya.send('media/saved', 'POST', [first, second, 'gone'])).status, 200)
+  assert.equal((await maya.send('media/saved', 'POST', [first])).status, 200, 'saving twice is harmless')
+  assert.deepEqual((await savedBy(maya)).sort(), [first, second].sort())
+  assert.equal((await maya.send('media/saved', 'POST', { id: first })).status, 400)
+
+  assert.equal((await maya.send(`media/${first}`, 'DELETE')).status, 200)
+  assert.equal((await maya.send(`media/${second}`, 'DELETE')).status, 200)
+  assert.equal(await app.env.DB.prepare('select count(*) as n from saved').first('n'), 0)
 })
 
 test("photos get a JPEG copy even when the uploader's phone can't make one", async () => {
