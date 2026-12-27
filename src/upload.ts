@@ -40,7 +40,7 @@ export function queueUp(files: File[], albumId: string | null, unsent: Upload[])
   return [...uploads.values()]
 }
 
-/** Uploads two files at a time, and sorts out which ones to try again from the ones the site won't take. */
+/** Uploads four files at a time, and sorts out which ones to try again from the ones the site won't take. */
 export async function uploadAll(uploads: Upload[], onProgress: () => void) {
   const queue = [...uploads]
   const unsent: Upload[] = []
@@ -67,7 +67,7 @@ export async function uploadAll(uploads: Upload[], onProgress: () => void) {
   }
 
   const awake = await navigator.wakeLock?.request('screen').catch(() => undefined)
-  await Promise.all([work(), work()])
+  await Promise.all([work(), work(), work(), work()])
   await awake?.release()
   return { unsent, refused, duplicates }
 }
