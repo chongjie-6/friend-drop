@@ -135,6 +135,8 @@ header > h1:first-child {
 
 .menu {
   inset: calc(60px + env(safe-area-inset-top)) 16px auto auto;
+  /* Popovers default to fit-content, which stretches a grid to the whole screen before iOS 26.4 */
+  height: auto;
   min-width: 180px;
   margin: 0;
   padding: 4px;
