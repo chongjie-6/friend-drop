@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import assert from 'node:assert/strict'
 import { beforeEach, mock, test } from 'node:test'
-import { queueUp, uploadAll, type Upload } from '../src/upload.ts'
+import { queueUp, uploadAll, type Upload } from '../src/api/upload.ts'
 
 const PART_BYTES = 4
 

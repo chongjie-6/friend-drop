@@ -1,11 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
-import { api, messageOf, type Album, type Media } from './api.ts'
-import { deleteItem, SHARE_LIMIT } from './utils/batch.ts'
-import Dots from './Dots.tsx'
-import ErrorText from './ErrorText.tsx'
-import { replaceRoute } from './hooks/useRoute.ts'
-import { fetchFile, fileUrl, share, usesShareSheet } from './utils/save.ts'
-import { hasView } from './utils/view.ts'
+import { api, messageOf, type Album, type Media } from '../api/api.ts'
+import { replaceRoute } from '../hooks/useRoute.ts'
+import Dots from '../svg/Dots.tsx'
+import { deleteItem } from '../utils/batch.ts'
+import Save from './Save.tsx'
+import Slide from './Slide.tsx'
 
 /** How far a finger has to travel, in pixels, before it counts as a drag and then as a swipe. */
 const DRAG = 8
@@ -200,68 +199,7 @@ export default function Viewer(props: Props) {
           <li key={item.id}>{Math.abs(i - index) <= 1 && <Slide item={item} />}</li>
         ))}
       </ul>
-      <ErrorText text={error} />
+      {error && <p className="error" role="alert">{error}</p>}
     </dialog>
-  )
-}
-
-function Slide({ item }: { item: Media }) {
-  const [failures, setFailures] = useState(0)
-  const version = [...(hasView(item) ? ['view'] : []), 'original'][failures]
-  const onError = () => setFailures(failures + 1)
-  if (!version) return <p>This phone can't show {item.name}. Save it to open it in another app.</p>
-  const src = fileUrl(item.id, version)
-  if (item.type.startsWith('video/')) {
-    return (
-      <video
-        src={src}
-        poster={fileUrl(item.id, 'thumb')}
-        controls
-        playsInline
-        preload="metadata"
-        onError={onError}
-      />
-    )
-  }
-  return <img src={src} alt={`Photo from ${item.ownerName}`} onError={onError} />
-}
-
-type SaveProps = { item: Media; onSaved: () => void; onError: (message: string) => void }
-
-function Save({ item, onSaved, onError }: SaveProps) {
-  const [state, setState] = useState<'idle' | 'loading' | File>('idle')
-  const stop = useRef<AbortController>(null)
-  useEffect(() => () => stop.current?.abort(), [])
-
-  const label = item.saved ? 'Save again' : 'Save'
-  if (!usesShareSheet || item.size > SHARE_LIMIT) {
-    return <a className="button" href={fileUrl(item.id, 'original?download')} download={item.name} onClick={onSaved}>{label}</a>
-  }
-
-  async function save() {
-    stop.current = new AbortController()
-    const { signal } = stop.current
-    let file = state instanceof File ? state : null
-    try {
-      if (!file) {
-        setState('loading')
-        file = await fetchFile(item, signal)
-        if (!file) throw new Error('Deleted')
-      }
-      // iOS forgets the tap if loading takes too long, so the file waits for a second one.
-      if (!(await share([item], [file]))) return setState(file)
-      onSaved()
-      setState('idle')
-    } catch {
-      if (signal.aborted) return
-      setState('idle')
-      onError("Couldn't save this one. Check your connection and try again.")
-    }
-  }
-
-  return (
-    <button type="button" disabled={state === 'loading'} onClick={save}>
-      {state === 'loading' ? 'Getting it ready…' : state instanceof File ? 'Ready, tap to save' : label}
-    </button>
   )
 }

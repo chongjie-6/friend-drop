@@ -1,4 +1,4 @@
-import { api, type Media } from '../api.ts'
+import { api, type Media } from '../api/api.ts'
 
 const isApple =
   /iPhone|iPad/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)

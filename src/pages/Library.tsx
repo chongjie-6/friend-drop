@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type Ref } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { mayEdit } from './utils/access.ts'
-import { api, ApiError, messageOf, type Album, type Me, type Media, type Page } from './api.ts'
-import { deleteAll, nextBatch, SHARE_LIMIT } from './utils/batch.ts'
-import Dots from './Dots.tsx'
-import ErrorText from './ErrorText.tsx'
-import type { Uploads } from './hooks/useUploads.ts'
-import { download, fetchFile, fileUrl, share, usesShareSheet } from './utils/save.ts'
-import Viewer from './Viewer.tsx'
+import { api, ApiError, messageOf, type Album, type Me, type Media, type Page } from '../api/api.ts'
+import AddButton from '../components/AddButton.tsx'
+import LoadMore from '../components/LoadMore.tsx'
+import SelectionBar from '../components/SelectionBar.tsx'
+import Tile from '../components/Tile.tsx'
+import UploadNotice from '../components/UploadNotice.tsx'
+import Viewer from '../components/Viewer.tsx'
+import type { Uploads } from '../hooks/useUploads.ts'
+import Dots from '../svg/Dots.tsx'
+import Plus from '../svg/Plus.tsx'
+import { mayEdit } from '../utils/access.ts'
+import { fileUrl } from '../utils/save.ts'
 
 /** Adds new arrivals on top without dropping the older pages someone has already scrolled through. */
 function merge(old: Page | undefined, fresh: Page): Page {
@@ -243,7 +247,7 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
             <li><button type="button" className="quiet" onClick={newAlbum}>New album</button></li>
           </ul>
         )}
-        <ErrorText text={error} />
+        {error && <p className="error" role="alert">{error}</p>}
         {page?.items.length === 0 && !page.next && (
           <p className="empty">
             {deleted
@@ -261,9 +265,7 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
                   disabled={adding || !!selected}
                   onClick={() => picker.current?.click()}
                 >
-                  <svg viewBox="0 0 28 28" width="28" height="28" stroke="currentColor" strokeWidth="3" strokeLinecap="round" aria-hidden="true">
-                    <path d="M14 3v22M3 14h22" />
-                  </svg>
+                  <Plus />
                 </button>
               </li>
             )}
@@ -313,229 +315,5 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
         <AddButton uploads={uploads} albumId={albumId || null} ref={picker} />
       </div>
     </>
-  )
-}
-
-type TileProps = { item: Media; href: string; onOpen: () => void; selected?: boolean; onToggle: () => void }
-
-function Tile({ item, href, onOpen, selected, onToggle }: TileProps) {
-  const [missing, setMissing] = useState(false)
-  const isVideo = item.type.startsWith('video/')
-  const label = `${isVideo ? 'Video' : 'Photo'} from ${item.ownerName}`
-  return (
-    <li className={isVideo ? 'video' : undefined}>
-      <a href={href} onClick={onOpen} aria-label={label} inert={selected !== undefined}>
-        {missing ? (
-          item.name
-        ) : (
-          <img src={fileUrl(item.id, 'thumb')} alt="" loading="lazy" onError={() => setMissing(true)} />
-        )}
-      </a>
-      {selected !== undefined && (
-        <>
-          <input
-            type="checkbox"
-            aria-label={item.saved ? `${label}, saved` : label}
-            checked={selected}
-            onChange={onToggle}
-          />
-          {item.saved && <span className="saved" aria-hidden="true">Saved</span>}
-        </>
-      )}
-    </li>
-  )
-}
-
-/** Loads the next page as it scrolls into view. It watches once per page, so a failure can't loop. */
-function LoadMore({ onClick }: { onClick: () => void }) {
-  const button = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && button.current?.click(), {
-      rootMargin: '600px',
-    })
-    observer.observe(button.current!)
-    return () => observer.disconnect()
-  }, [])
-  return (
-    <button type="button" className="quiet more" ref={button} onClick={onClick}>
-      Show older
-    </button>
-  )
-}
-
-const countOf = (n: number) => (n === 1 ? '1 item' : `${n} items`)
-const sizeOf = (bytes: number) => (bytes < 1e9 ? `${Math.ceil(bytes / 1e6)} MB` : `${(bytes / 1e9).toFixed(1)} GB`)
-const fill = (percent: number) => ({ '--filled': `${percent}%` }) as CSSProperties
-const idsOf = (items: Media[]) => items.map((item) => item.id).join()
-
-/** Browsers drop downloads that start all at once. */
-const DOWNLOAD_GAP = 300
-
-type SelectionProps = {
-  items: Media[]
-  canEdit: (item: Media) => boolean
-  hint: string
-  finding: boolean
-  onSaved: (items: Media[]) => void
-  onDeleted: (items: Media[]) => void
-  onError: (message: string) => void
-}
-
-function SelectionBar({ items, canEdit, hint, finding, onSaved, onDeleted, onError }: SelectionProps) {
-  const [progress, setProgress] = useState<{ done: number; of: number; deleting?: boolean }>()
-  const [ready, setReady] = useState<{ ids: string; files: File[] }>()
-  const stop = useRef<AbortController>(null)
-  useEffect(() => () => stop.current?.abort(), [])
-
-  const batch = usesShareSheet ? nextBatch(items) : items
-  const files = ready?.ids === idsOf(batch) ? ready.files : undefined
-  const deletable = items.filter(canEdit)
-
-  async function downloadAll(signal: AbortSignal) {
-    for (const [done, item] of items.entries()) {
-      if (signal.aborted) return
-      setProgress({ done, of: items.length })
-      download(item)
-      await new Promise((resolve) => setTimeout(resolve, DOWNLOAD_GAP))
-    }
-    if (!signal.aborted) onSaved(items)
-  }
-
-  /** Each share sheet needs its own tap, so files that are refused one stay ready for the next. */
-  async function shareAll(signal: AbortSignal) {
-    let loaded = files
-    for (let left = items; left.length; ) {
-      const batch = nextBatch(left)
-      if (batch[0].size > SHARE_LIMIT) {
-        download(batch[0])
-      } else {
-        if (!loaded) {
-          loaded = []
-          for (const [done, item] of batch.entries()) {
-            setProgress({ done, of: batch.length })
-            const file = await fetchFile(item, signal)
-            if (file) loaded.push(file)
-          }
-        }
-        if (loaded.length && !(await share(batch, loaded))) {
-          return setReady({ ids: idsOf(batch), files: loaded })
-        }
-        loaded = undefined
-      }
-      if (signal.aborted) return
-      onSaved(batch)
-      left = left.slice(batch.length)
-    }
-  }
-
-  async function save() {
-    if (progress) return
-    stop.current = new AbortController()
-    const { signal } = stop.current
-    setProgress({ done: 0, of: batch.length })
-    setReady(undefined)
-    try {
-      await (usesShareSheet ? shareAll(signal) : downloadAll(signal))
-    } catch {
-      if (!signal.aborted) onError("Couldn't save them. Check your connection and try again.")
-    }
-    setProgress(undefined)
-  }
-
-  async function remove() {
-    const of = deletable.length
-    const rest = of < items.length ? ' Anything other people added will stay.' : ''
-    if (!confirm(`Delete ${countOf(of)} for everyone? This can't be undone.${rest}`)) return
-    stop.current = new AbortController()
-    const { signal } = stop.current
-    let done = 0
-    setProgress({ done, of, deleting: true })
-    try {
-      await deleteAll(deletable, signal, (deleted) => {
-        done += deleted.length
-        setProgress({ done, of, deleting: true })
-        onDeleted(deleted)
-      })
-    } catch (e) {
-      if (!signal.aborted) onError(messageOf(e))
-    }
-    setProgress(undefined)
-  }
-
-  let label = `Save ${countOf(items.length)}, ${sizeOf(items.reduce((sum, item) => sum + item.size, 0))}`
-  if (!items.length) label = hint
-  if (files) label = batch.length < items.length ? `Tap to save ${batch.length} of ${items.length}` : 'Ready, tap to save'
-  if (finding) label = 'Finding everything…'
-  if (progress) label = `${usesShareSheet ? 'Getting ready' : 'Saving'}, ${progress.done + 1} of ${progress.of}`
-  if (progress?.deleting) label = `Deleting ${countOf(progress.of)}`
-
-  return (
-    <div className="selection">
-      <button
-        type="button"
-        className="add"
-        style={fill(progress ? (progress.done / progress.of) * 100 : 100)}
-        aria-busy={!!progress}
-        disabled={!items.length || finding}
-        onClick={save}
-      >
-        <span role="status">{label}</span>
-      </button>
-      {deletable.length > 0 && (
-        <button
-          type="button"
-          className="danger"
-          aria-label={`Delete ${countOf(deletable.length)}`}
-          disabled={finding || !!progress}
-          onClick={remove}
-        >
-          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5" />
-          </svg>
-        </button>
-      )}
-    </div>
-  )
-}
-
-/** What became of the last batch, above the button so it's seen however far down someone has scrolled. */
-function UploadNotice({ uploads: { result, tryAgain, dismiss } }: { uploads: Uploads }) {
-  const { unsent, refused, duplicates } = result
-  if (!unsent.length && !refused.length && !duplicates) return null
-  return (
-    <section className="notice" aria-label="Uploads">
-      {unsent.length > 0 && (
-        <p role="alert">{countOf(unsent.length)} still to add. Check your connection, then try again.</p>
-      )}
-      {refused.map((message, i) => <ErrorText text={message} key={i} />)}
-      {duplicates > 0 && <p role="status">Skipped {countOf(duplicates)} you'd already added.</p>}
-      <div>
-        {unsent.length > 0 && <button type="button" onClick={tryAgain}>Try again</button>}
-        <button type="button" className="quiet" onClick={dismiss}>{unsent.length ? 'Cancel' : 'OK'}</button>
-      </div>
-    </section>
-  )
-}
-
-type AddProps = { uploads: Uploads; albumId: string | null; ref: Ref<HTMLInputElement> }
-
-function AddButton({ uploads: { progress, add }, albumId, ref }: AddProps) {
-  return (
-    <label className="add" style={fill(progress?.percent ?? 100)} aria-busy={!!progress}>
-      <span role="status">
-        {progress ? `Adding ${countOf(progress.files)}, ${progress.percent}%` : 'Add photos and videos'}
-      </span>
-      <input
-        type="file"
-        ref={ref}
-        accept="image/*,video/*"
-        multiple
-        disabled={!!progress}
-        onChange={(e) => {
-          add([...(e.target.files ?? [])], albumId)
-          e.target.value = ''
-        }}
-      />
-    </label>
   )
 }
