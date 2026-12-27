@@ -1,4 +1,5 @@
 import { betterAuth } from 'better-auth'
+import { handleAlbums } from './albums.ts'
 import { error } from './http.ts'
 import { handleMedia, STORAGE_BYTES } from './media.ts'
 
@@ -90,6 +91,9 @@ export default {
     if (path === '/api/storage' && request.method === 'GET') {
       const used = await env.DB.prepare('select bytes from storage').first<number>('bytes')
       return Response.json({ used, limit: STORAGE_BYTES })
+    }
+    if (path === '/api/albums' || path.startsWith('/api/albums/')) {
+      return handleAlbums(request, url, env, { id: user.id, isAdmin })
     }
     if (path === '/api/media' || path.startsWith('/api/media/')) {
       return handleMedia(request, url, env, { id: user.id, isAdmin })

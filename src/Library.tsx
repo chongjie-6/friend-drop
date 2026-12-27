@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
-import { api, ApiError, messageOf, useRoute, type Me, type Media, type Page } from './api.ts'
+import { api, ApiError, messageOf, useRoute, type Album, type Me, type Media, type Page } from './api.ts'
 import { uploadAll } from './upload.ts'
 import Viewer from './Viewer.tsx'
 
@@ -11,11 +11,18 @@ function merge(old: Page | undefined, fresh: Page): Page {
   return { items: [...fresh.items, ...old.items.slice(at + 1)], next: old.next }
 }
 
-export default function Library({ me, onSessionChange }: { me: Me; onSessionChange: () => void }) {
+type Props = { me: Me; albumId: string | null; onSessionChange: () => void }
+
+export default function Library({ me, albumId, onSessionChange }: Props) {
+  const [albums, setAlbums] = useState<Album[]>()
   const [page, setPage] = useState<Page>()
   const [errors, setErrors] = useState<string[]>([])
   const openedHere = useRef(false)
   const openId = useRoute().get('photo')
+  const inAlbum = albumId ? { album: albumId } : undefined
+  const album = albums?.find((album) => album.id === albumId)
+  const canEdit = (thing: { ownerId: string }) => me.isAdmin || thing.ownerId === me.id
+  const hrefOf = (id: string) => `#${new URLSearchParams({ ...inAlbum, photo: id })}`
 
   const fail = useCallback(
     (error: unknown) => {
@@ -24,7 +31,14 @@ export default function Library({ me, onSessionChange }: { me: Me; onSessionChan
     },
     [onSessionChange],
   )
-  const refresh = useCallback(() => api<Page>('media').then((fresh) => setPage((old) => merge(old, fresh)), fail), [fail])
+  const refresh = useCallback(
+    () =>
+      Promise.all([
+        api<Page>(albumId ? `media?album=${albumId}` : 'media').then((fresh) => setPage((old) => merge(old, fresh))),
+        api<Album[]>('albums').then(setAlbums),
+      ]).catch(fail),
+    [albumId, fail],
+  )
 
   useEffect(() => {
     refresh()
@@ -39,32 +53,87 @@ export default function Library({ me, onSessionChange }: { me: Me; onSessionChan
     const before = page?.next
     if (!before) return
     try {
-      const more = await api<Page>(`media?before=${before}`)
+      const more = await api<Page>(`media?${new URLSearchParams({ ...inAlbum, before })}`)
       setPage((page) => (page?.next === before ? { items: [...page.items, ...more.items], next: more.next } : page))
     } catch (e) {
       fail(e)
     }
   }
 
+  async function changeAlbums(change: () => Promise<unknown>) {
+    try {
+      await change()
+      await refresh()
+    } catch (e) {
+      fail(e)
+    }
+  }
+
+  function newAlbum() {
+    const name = prompt('Name the album')?.trim()
+    if (!name) return
+    changeAlbums(async () => {
+      const { id } = await api<Album>('albums', 'POST', { name })
+      location.hash = `album=${id}`
+    })
+  }
+
+  function rename(album: Album) {
+    const name = prompt('Rename the album', album.name)?.trim()
+    if (name) changeAlbums(() => api(`albums/${album.id}`, 'PATCH', { name }))
+  }
+
+  function removeAlbum(album: Album) {
+    if (!confirm(`Delete the album ${album.name}? Its photos and videos stay in Friend Drop.`)) return
+    changeAlbums(async () => {
+      await api(`albums/${album.id}`, 'DELETE')
+      location.replace('#')
+    })
+  }
+
   return (
     <>
       <header>
-        <h1>Friend Drop</h1>
-        <a href="#account">
+        {albumId ? <a href="#">Back</a> : <h1>Friend Drop</h1>}
+        {albumId && <h1>{album?.name}</h1>}
+        {!albumId && <a href="#account">
           Account
           {me.waiting > 0 && <span className="badge" aria-label={`${me.waiting} waiting for approval`}>{me.waiting}</span>}
-        </a>
+        </a>}
       </header>
       <main>
+        {album && canEdit(album) && (
+          <div className="tools">
+            <button type="button" className="quiet" onClick={() => rename(album)}>Rename</button>
+            <button type="button" className="quiet" onClick={() => removeAlbum(album)}>Delete album</button>
+          </div>
+        )}
+        {!albumId && albums && (
+          <ul className="albums">
+            {albums.map((album) => (
+              <li key={album.id}>
+                <a href={`#album=${album.id}`}>
+                  {album.coverId && <img src={`/api/media/${album.coverId}/thumb`} alt="" loading="lazy" />}
+                  <span>{album.name}</span>
+                </a>
+              </li>
+            ))}
+            <li><button type="button" className="quiet" onClick={newAlbum}>New album</button></li>
+          </ul>
+        )}
         {errors.map((message, i) => (
           <p className="error" role="alert" key={i}>{message}</p>
         ))}
         {page?.items.length === 0 && (
-          <p className="empty">Nothing here yet. Add the first photos or videos and everyone who's approved will see them.</p>
+          <p className="empty">
+            {albums && albumId && !album
+              ? 'This album was deleted. Its photos and videos are still on the front page.'
+              : "Nothing here yet. Add the first photos or videos and everyone who's approved will see them."}
+          </p>
         )}
         <ul className="grid">
           {page?.items.map((item) => (
-            <Tile key={item.id} item={item} onOpen={() => (openedHere.current = true)} />
+            <Tile key={item.id} item={item} href={hrefOf(item.id)} onOpen={() => (openedHere.current = true)} />
           ))}
         </ul>
         {page?.next && <LoadMore key={page.next} onVisible={loadMore} />}
@@ -72,14 +141,28 @@ export default function Library({ me, onSessionChange }: { me: Me; onSessionChan
       {page && openId && page.items.some((item) => item.id === openId) && (
         <Viewer
           items={page.items}
+          albums={albums ?? []}
           startId={openId}
-          canDelete={(item) => me.isAdmin || item.ownerId === me.id}
-          onClose={() => (openedHere.current ? history.back() : location.replace('#'))}
+          hrefOf={hrefOf}
+          canEdit={canEdit}
+          onClose={() => (openedHere.current ? history.back() : location.replace(`#${new URLSearchParams(inAlbum)}`))}
+          onMoved={(id, to) =>
+            setPage(
+              (page) =>
+                page && {
+                  ...page,
+                  items: page.items
+                    .map((item) => (item.id === id ? { ...item, albumId: to } : item))
+                    .filter((item) => !albumId || item.albumId === albumId),
+                },
+            )
+          }
           onDeleted={(id) => setPage((page) => page && { ...page, items: page.items.filter((item) => item.id !== id) })}
           onNearEnd={loadMore}
         />
       )}
       <AddButton
+        albumId={album ? album.id : null}
         onDone={(failures) => {
           refresh().then(() => failures.length && setErrors(failures))
           setErrors([])
@@ -89,13 +172,13 @@ export default function Library({ me, onSessionChange }: { me: Me; onSessionChan
   )
 }
 
-function Tile({ item, onOpen }: { item: Media; onOpen: () => void }) {
+function Tile({ item, href, onOpen }: { item: Media; href: string; onOpen: () => void }) {
   const [missing, setMissing] = useState(false)
   const isVideo = item.type.startsWith('video/')
   const label = `${isVideo ? 'Video' : 'Photo'} from ${item.ownerName}`
   return (
     <li className={isVideo ? 'video' : undefined}>
-      <a href={`#photo=${item.id}`} onClick={onOpen} aria-label={label}>
+      <a href={href} onClick={onOpen} aria-label={label}>
         {missing ? (
           item.name
         ) : (
@@ -125,13 +208,13 @@ function LoadMore({ onVisible }: { onVisible: () => void }) {
   )
 }
 
-function AddButton({ onDone }: { onDone: (failures: string[]) => void }) {
+function AddButton({ albumId, onDone }: { albumId: string | null; onDone: (failures: string[]) => void }) {
   const [progress, setProgress] = useState<{ files: number; bytes: number; sent: number }>()
 
   async function add(files: File[]) {
     if (!files.length) return
     setProgress({ files: files.length, bytes: files.reduce((sum, file) => sum + file.size, 0), sent: 0 })
-    const failures = await uploadAll(files, (bytes) =>
+    const failures = await uploadAll(files, albumId, (bytes) =>
       setProgress((progress) => progress && { ...progress, sent: progress.sent + bytes }),
     )
     setProgress(undefined)
