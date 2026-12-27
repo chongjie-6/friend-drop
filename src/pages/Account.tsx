@@ -25,7 +25,7 @@ export default function Account({ me, onSignOut, onChange }: { me: Me; onSignOut
           </p>
           <PasswordForm me={me} onSaved={onChange} />
         </section>
-        <Storage />
+        <Storage isAdmin={me.isAdmin} />
         {me.isAdmin && <People onChange={onChange} />}
       </main>
     </>

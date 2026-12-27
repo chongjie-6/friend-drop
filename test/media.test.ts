@@ -378,6 +378,37 @@ test('uploads stop before storage starts to cost money', async () => {
   assert.equal((await start(tom, 101)).status, 201, 'week-old unfinished uploads give their space back')
 })
 
+test('the admin can let uploads carry on past the free storage, and stop them again', async () => {
+  const { limit } = await read<{ limit: number }>(await owner.send('storage'))
+  const photo = await upload(maya, PNG, 'pixel.png', 'image/png')
+  const claimed = await read<{ id: string }>(await start(maya, limit - (await used())))
+  const viewStatus = async () => {
+    const res = await tom.send(`media/${photo}/view`)
+    await res.arrayBuffer()
+    return res.status
+  }
+  const startAndStop = async () => {
+    const res = await start(tom, 100)
+    if (res.status === 201) await tom.send(`media/${(await read<{ id: string }>(res)).id}`, 'DELETE')
+    return res.status
+  }
+
+  assert.equal((await tom.send('storage', 'PATCH', { unlimited: true })).status, 404, 'only the admin decides')
+  assert.equal((await owner.send('storage', 'PATCH', { unlimited: 'yes' })).status, 400)
+  assert.equal(await startAndStop(), 507)
+  assert.equal(await viewStatus(), 404)
+
+  assert.equal((await owner.send('storage', 'PATCH', { unlimited: true })).status, 200)
+  assert.partialDeepStrictEqual(await read(await tom.send('storage')), { unlimited: true })
+  assert.equal(await startAndStop(), 201)
+  assert.equal(await viewStatus(), 200)
+
+  assert.equal((await owner.send('storage', 'PATCH', { unlimited: false })).status, 200)
+  assert.partialDeepStrictEqual(await read(await tom.send('storage')), { unlimited: false })
+  assert.equal(await startAndStop(), 507)
+  for (const id of [photo, claimed.id]) await maya.send(`media/${id}`, 'DELETE')
+})
+
 test('everything stays reachable past 1,000 photos', async () => {
   const insert = app.env.DB.prepare(
     "insert into media (id, ownerId, name, type, size, createdAt) values (?, ?, 'x.jpg', 'image/jpeg', 1, ?)",

@@ -39,7 +39,7 @@ const COPIES = {
 
 type Copy = keyof typeof COPIES
 
-/** Kept under R2's free 10 GB so a full library never becomes a bill. */
+/** Kept under R2's free 10 GB so a full library never becomes a bill, unless the admin turns the limit off. */
 export const STORAGE_BYTES = 9.5e9
 
 type Media = {
@@ -154,12 +154,12 @@ async function startUpload(request: Request, env: Env, viewer: Viewer) {
   const [{ results: abandoned }, { meta }] = await env.DB.batch<Media>([
     env.DB.prepare(
       `delete from media indexed by media_unfinished_idx where uploadId is not null
-         and (createdAt < (select iif(bytes + ? > ?, ?, ?) from storage)
+         and (createdAt < (select iif(bytes + ? > ? and not unlimited, ?, ?) from storage)
            or (ownerId = ? and name = ? and size = ? and albumId is ?)) returning id, uploadId`,
     ).bind(size, STORAGE_BYTES, now - HOUR, now - WEEK, viewer.id, name, size, albumId),
     env.DB.prepare(
       `insert into media (id, ownerId, name, type, size, uploadId, createdAt, albumId)
-       select ?, ?, ?, ?, ?, ?, ?, ? where (select bytes from storage) + ? <= ?`,
+       select ?, ?, ?, ?, ?, ?, ?, ? where (select unlimited or bytes + ? <= ? from storage)`,
     ).bind(id, viewer.id, name, type, size, upload.uploadId, now, albumId, size, STORAGE_BYTES),
   ])
   await Promise.all(abandoned.map((media) => abort(env, media)))
@@ -276,7 +276,7 @@ async function makeCopy(env: Env, id: string, copy: Copy) {
 }
 
 const isFull = async (env: Env) =>
-  (await env.DB.prepare('select bytes >= ? as full from storage').bind(STORAGE_BYTES).first('full')) === 1
+  (await env.DB.prepare('select bytes >= ? and not unlimited as full from storage').bind(STORAGE_BYTES).first('full')) === 1
 
 /** Null counts, since it means "not in an album". */
 const isAlbum = async (env: Env, id: unknown): Promise<boolean> =>

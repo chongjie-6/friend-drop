@@ -79,8 +79,15 @@ async function getMe(env: Env, me: Me, session: { createdAt: Date }) {
 }
 
 async function getStorage(env: Env) {
-  const used = await env.DB.prepare('select bytes from storage').first<number>('bytes')
-  return Response.json({ used, limit: STORAGE_BYTES })
+  const storage = await env.DB.prepare('select bytes, unlimited from storage').first<{ bytes: number; unlimited: number }>()
+  return Response.json({ used: storage?.bytes, limit: STORAGE_BYTES, unlimited: storage?.unlimited === 1 })
+}
+
+async function setUnlimited(request: Request, env: Env) {
+  const body = await readBody<{ unlimited?: unknown }>(request)
+  if (typeof body?.unlimited !== 'boolean') return error('Send unlimited as true or false', 400)
+  await env.DB.prepare('update storage set unlimited = ?').bind(body.unlimited ? 1 : 0).run()
+  return Response.json({ unlimited: body.unlimited })
 }
 
 async function handlePeople(request: Request, path: string, env: Env) {
@@ -134,6 +141,8 @@ async function respond(request: Request, url: URL, env: Env, ctx: ExecutionConte
       return setPassword(request, env, session.session)
     case 'GET /api/storage':
       return getStorage(env)
+    case 'PATCH /api/storage':
+      return isAdmin ? setUnlimited(request, env) : error('Not found', 404)
   }
   switch (path.match(/^\/api\/([^/]+)/)?.[1]) {
     case 'people':
