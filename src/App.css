@@ -490,3 +490,82 @@ main:has(.grid) {
   padding: 16px;
   text-align: center;
 }
+
+/* Everyone gets the fades. Moving and scaling only happen while the reduced-motion setting is off
+   (WCAG 2.3.3), nothing loops (2.2.2), and focus rings never animate so they show at once (2.4.7). */
+@property --filled {
+  syntax: '<percentage>';
+  inherits: false;
+  initial-value: 100%;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: var(--from, none);
+  }
+}
+
+.envelope,
+.actions > *,
+.albums li,
+.grid li,
+.page > section,
+.page li,
+.page [role='status'],
+.empty,
+.error {
+  animation: appear 200ms ease-out;
+}
+
+.viewer {
+  view-transition-name: viewer;
+}
+
+::view-transition-group(*) {
+  animation-duration: 200ms;
+}
+
+::view-transition-new(viewer):only-child {
+  animation-name: appear;
+}
+
+::view-transition-old(viewer):only-child {
+  animation-name: appear;
+  animation-direction: reverse;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --from: scale(0.96);
+  }
+
+  .envelope {
+    --from: none;
+  }
+
+  .add {
+    transition:
+      --filled 300ms linear,
+      scale 120ms ease-out;
+  }
+
+  button,
+  .button,
+  .grid a,
+  .albums a {
+    transition: scale 120ms ease-out;
+  }
+
+  :is(button, .button, .add, .grid a, .albums a):active {
+    scale: 0.97;
+  }
+
+  .albums img {
+    transition: translate 200ms ease-out;
+  }
+
+  .albums a:is(:hover, :focus-visible) img {
+    translate: 0 -4px;
+  }
+}

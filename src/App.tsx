@@ -56,7 +56,7 @@ export default function App() {
   }
   if (route.has('account')) return <Account me={me} onSignOut={signOut} onChange={load} />
   const albumId = route.get('album')
-  return <Library key={albumId} albumId={albumId} me={me} onSessionChange={load} />
+  return <Library key={albumId} albumId={albumId} openId={route.get('photo')} me={me} onSessionChange={load} />
 }
 
 function SignIn({ onSignedIn }: { onSignedIn: () => Promise<void> }) {

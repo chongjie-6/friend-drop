@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
-import { api, ApiError, messageOf, useRoute, type Album, type Me, type Media, type Page } from './api.ts'
+import { api, ApiError, messageOf, type Album, type Me, type Media, type Page } from './api.ts'
 import { uploadAll } from './upload.ts'
 import Viewer from './Viewer.tsx'
 
@@ -11,14 +11,13 @@ function merge(old: Page | undefined, fresh: Page): Page {
   return { items: [...fresh.items, ...old.items.slice(at + 1)], next: old.next }
 }
 
-type Props = { me: Me; albumId: string | null; onSessionChange: () => void }
+type Props = { me: Me; albumId: string | null; openId: string | null; onSessionChange: () => void }
 
-export default function Library({ me, albumId, onSessionChange }: Props) {
+export default function Library({ me, albumId, openId, onSessionChange }: Props) {
   const [albums, setAlbums] = useState<Album[]>()
   const [page, setPage] = useState<Page>()
   const [errors, setErrors] = useState<string[]>([])
   const openedHere = useRef(false)
-  const openId = useRoute().get('photo')
   const inAlbum = albumId ? { album: albumId } : undefined
   const album = albums?.find((album) => album.id === albumId)
   const canEdit = (thing: { ownerId: string }) => me.isAdmin || thing.ownerId === me.id
