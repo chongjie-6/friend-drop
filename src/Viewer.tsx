@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react'
 import { api, messageOf, type Album, type Media } from './api.ts'
 import { SHARE_LIMIT } from './batch.ts'
+import Dots from './Dots.tsx'
 import { fetchFile, originalOf, share, usesShareSheet } from './save.ts'
 import { hasView } from './view.ts'
 
@@ -26,6 +27,7 @@ export default function Viewer(props: Props) {
   const { items, albums, startId, hrefOf, canEdit, onClose, onMoved, onCover, onDeleted, onSaved, onNearEnd } = props
   const dialog = useRef<HTMLDialogElement>(null)
   const strip = useRef<HTMLUListElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
   const press = useRef<{ x: number; y: number; dragging?: boolean }>(null)
   const land = useRef<() => void>(null)
   const [currentId, setCurrentId] = useState(startId)
@@ -142,6 +144,11 @@ export default function Viewer(props: Props) {
     }
   }
 
+  function onSave() {
+    onSaved([item])
+    menu.current?.hidePopover()
+  }
+
   async function makeCover(album: Album) {
     try {
       await api(`albums/${album.id}`, 'PATCH', { coverId: item.id })
@@ -167,17 +174,36 @@ export default function Viewer(props: Props) {
     <dialog ref={dialog} className="viewer" aria-label="Photo viewer" onClose={onClose}>
       <div className="bar">
         <button type="button" onClick={onClose}>Close</button>
-        {album && canEdit(album) && (
-          <button type="button" disabled={isCover} onClick={() => makeCover(album)}>
-            {isCover ? 'Album cover' : 'Set as cover'}
-          </button>
-        )}
         <p>
           {item.ownerName}
           <time dateTime={new Date(item.createdAt).toISOString()}>
             {new Date(item.createdAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}
           </time>
         </p>
+        <button type="button" className="icon" aria-label="Options" popoverTarget="actions">
+          <Dots />
+        </button>
+        {/* The key closes it when another item opens, so Delete can't be left over the wrong one. */}
+        <div key={item.id} className="menu" id="actions" popover="auto" ref={menu}>
+          <Save item={item} onSaved={onSave} onError={setError} />
+          {album && canEdit(album) && (
+            <button type="button" disabled={isCover} onClick={() => makeCover(album)}>
+              {isCover ? 'Album cover' : 'Set as cover'}
+            </button>
+          )}
+          {canEdit(item) && (
+            <>
+              <label>
+                Album
+                <select value={item.albumId ?? ''} onChange={(e) => move(e.target.value || null)}>
+                  <option value="">No album</option>
+                  {albums.map((album) => <option key={album.id} value={album.id}>{album.name}</option>)}
+                </select>
+              </label>
+              <button type="button" className="danger" onClick={remove}>Delete</button>
+            </>
+          )}
+        </div>
       </div>
       <ul
         className="strip"
@@ -195,18 +221,6 @@ export default function Viewer(props: Props) {
         ))}
       </ul>
       {error && <p className="error" role="alert">{error}</p>}
-      <div className="bar">
-        <Save key={item.id} item={item} onSaved={() => onSaved([item])} onError={setError} />
-        {canEdit(item) && (
-          <>
-            <select aria-label="Album" value={item.albumId ?? ''} onChange={(e) => move(e.target.value || null)}>
-              <option value="">No album</option>
-              {albums.map((album) => <option key={album.id} value={album.id}>{album.name}</option>)}
-            </select>
-            <button type="button" className="danger" onClick={remove}>Delete</button>
-          </>
-        )}
-      </div>
     </dialog>
   )
 }

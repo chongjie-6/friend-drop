@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Ref 
 import { flushSync } from 'react-dom'
 import { api, ApiError, messageOf, type Album, type Me, type Media, type Page } from './api.ts'
 import { nextBatch, SHARE_LIMIT } from './batch.ts'
+import Dots from './Dots.tsx'
 import { download, fetchFile, share, usesShareSheet } from './save.ts'
 import type { Uploads } from './useUploads.ts'
 import Viewer from './Viewer.tsx'
@@ -184,11 +185,7 @@ export default function Library({ me, albumId, openId, uploads, onSessionChange 
           {(hasItems || editable) && (
             <>
               <button type="button" className="quiet icon" aria-label="Options" popoverTarget="menu" ref={options}>
-                <svg viewBox="0 0 20 4" width="20" height="4" fill="currentColor" aria-hidden="true">
-                  <circle cx="2" cy="2" r="2" />
-                  <circle cx="10" cy="2" r="2" />
-                  <circle cx="18" cy="2" r="2" />
-                </svg>
+                <Dots />
               </button>
               <div className="menu" id="menu" popover="auto">
                 {hasItems && (
